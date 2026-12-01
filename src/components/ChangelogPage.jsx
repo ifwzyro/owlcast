@@ -1,9 +1,40 @@
 import React from 'react';
-import { ShieldCheck, Sparkles, Zap, Ticket, Lock, Mail } from 'lucide-react';
+import { ShieldCheck, Sparkles, Zap, Ticket, Lock, Mail, Crown, MessageCircle } from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
 
 const RELEASES = [
+  {
+    version: 'v1.8',
+    tag: 'Fixes & UI',
+    icon: ShieldCheck,
+    color: '#38bdf8',
+    title: 'Webhook Persistence, Admin Ticket Workspace & UI Polish',
+    summary:
+      'Fixed campaign DM webhook persistence across restarts, upgraded the admin ticket console, and polished dashboard ergonomics.',
+    items: [
+      'Flushed campaign and auto-responder saves immediately to storage and synced DM Gateway listeners on startup so webhook URLs survive restarts.',
+      'Added support for canary.discord.com and ptb.discord.com webhook URLs.',
+      'Rebuilt the /banana Admin Tickets tab into a split-pane workspace with search, filters, multi-ticket selection, bulk close/delete, and quick reply templates.',
+      'Upgrading or granting access to an existing user via tickets now preserves their current password instead of issuing a new one.',
+      'Moved Owlcast Campaigns above a smooth collapsible DM Auto-Responder dropdown and replaced all unicode emojis with crisp Lucide icons.',
+    ],
+  },
+  {
+    version: 'v1.7',
+    tag: 'Premium',
+    icon: Crown,
+    color: '#fbbf24',
+    title: 'Discord DM Auto-Responder ($4.99 / 2 Weeks)',
+    summary:
+      'Launched a standalone Premium DM Auto-Responder with natural delays, per-user cooldowns, and live landing page previews.',
+    items: [
+      'Added per-account DM Auto-Responder for Premium users that replies only to incoming Direct Messages (never server pings).',
+      'Added configurable custom auto-reply message, per-user cooldown (minimum 5 minutes), and natural typing delay.',
+      'Added Premium badge on the dashboard, live animated DM preview on the landing page, and 1-click upgrade ticket flow.',
+      'Lowered minimum campaign interval to 10 seconds with an explicit account-risk warning when choosing under 30 seconds.',
+    ],
+  },
   {
     version: 'v1.6',
     tag: 'Security',

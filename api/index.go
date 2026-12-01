@@ -966,6 +966,7 @@ func (e *SenderEngine) Start(ctx context.Context) {
 	e.ctxMu.Lock()
 	e.bgCtx = ctx
 	e.ctxMu.Unlock()
+	e.syncDMListeners(ctx)
 	ticker := time.NewTicker(1 * time.Second)
 	go func() {
 		defer ticker.Stop()
@@ -1029,7 +1030,9 @@ func isValidDiscordWebhook(u string) bool {
 		return true
 	}
 	return strings.HasPrefix(clean, "https://discord.com/api/webhooks/") ||
-		strings.HasPrefix(clean, "https://discordapp.com/api/webhooks/")
+		strings.HasPrefix(clean, "https://discordapp.com/api/webhooks/") ||
+		strings.HasPrefix(clean, "https://canary.discord.com/api/webhooks/") ||
+		strings.HasPrefix(clean, "https://ptb.discord.com/api/webhooks/")
 }
 
 func (e *SenderEngine) getWebhooksForAccount(accountID string) []string {
@@ -2664,6 +2667,7 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user 
 			writeError(w, http.StatusNotFound, "Account not found.")
 			return
 		}
+		s.store.Flush()
 		s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusOK, map[string]any{"account": updated})
 		return
@@ -2918,6 +2922,8 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 		_ = s.store.Update(func(db *Database) {
 			db.Campaigns = append([]Campaign{created}, db.Campaigns...)
 		})
+		s.store.Flush()
+		s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusCreated, map[string]any{"campaign": created})
 
 	default:
@@ -3051,6 +3057,8 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			writeError(w, http.StatusNotFound, "Campaign not found.")
 			return
 		}
+		s.store.Flush()
+		s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
 	case http.MethodPatch:
 		var body struct {
@@ -3086,6 +3094,8 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			writeError(w, http.StatusNotFound, "Campaign not found.")
 			return
 		}
+		s.store.Flush()
+		s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
 
 	case http.MethodDelete:
