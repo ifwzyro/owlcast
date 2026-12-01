@@ -1,5 +1,19 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { UserPlus, Copy, Check, RefreshCw, Ban, ShieldCheck, Trash2, Lock, Clock } from 'lucide-react';
+import {
+  UserPlus,
+  Copy,
+  Check,
+  RefreshCw,
+  Ban,
+  ShieldCheck,
+  Trash2,
+  Lock,
+  Clock,
+  Users,
+  Infinity as InfinityIcon,
+  Search,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { api } from '../api.js';
 
 function formatExpiry(expiresAt) {
@@ -20,13 +34,23 @@ export function AdminPanel() {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [boundIp, setBoundIp] = useState('');
-  const [durationPreset, setDurationPreset] = useState('7'); // '0' | '1' | '7' | '30' | 'custom'
+  const [durationPreset, setDurationPreset] = useState('7');
   const [customDays, setCustomDays] = useState('14');
   const [dailyLimit, setDailyLimit] = useState('0');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all'); // all | active | revoked | expired
+  const [editingLimitId, setEditingLimitId] = useState(null);
+  const [editingLimitVal, setEditingLimitVal] = useState('0');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [toast, setToast] = useState('');
   const [issuedCreds, setIssuedCreds] = useState(null);
   const [copied, setCopied] = useState(false);
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3000);
+  }, []);
 
   const loadUsers = useCallback(async () => {
     try {
@@ -51,7 +75,13 @@ export function AdminPanel() {
       durationPreset === 'custom' ? Math.max(1, Number(customDays) || 1) : Number(durationPreset) || 0;
     const limitNum = Math.max(0, Number(dailyLimit) || 0);
     try {
-      const res = await api.adminInviteUser({ email, name, boundIp, durationDays, dailyLimit: limitNum });
+      const res = await api.adminInviteUser({
+        email,
+        name,
+        boundIp,
+        durationDays,
+        dailyLimit: limitNum,
+      });
       setIssuedCreds({
         email: res.user.email,
         password: res.generatedPassword,
@@ -66,6 +96,7 @@ export function AdminPanel() {
       setBoundIp('');
       setDailyLimit('0');
       loadUsers();
+      showToast(`Invited ${res.user.email}`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -84,8 +115,10 @@ export function AdminPanel() {
         expires: res.user.expiresAt
           ? new Date(res.user.expiresAt).toLocaleString()
           : 'Lifetime (Never expires)',
+        limit: res.user.dailyLimit > 0 ? `${res.user.dailyLimit} / day` : 'Unlimited (∞)',
       });
       loadUsers();
+      showToast(`Generated new password for ${u.email}`);
     } catch (err) {
       setError(err.message);
     }
@@ -96,6 +129,7 @@ export function AdminPanel() {
     try {
       await api.adminUpdateUser(u.id, { action: 'set_duration', durationDays: days });
       loadUsers();
+      showToast(days === 0 ? `${u.email} set to Lifetime` : `${u.email} extended to ${days}d`);
     } catch (err) {
       setError(err.message);
     }
@@ -103,9 +137,12 @@ export function AdminPanel() {
 
   async function handleSetDailyLimit(u, limitVal) {
     setError('');
+    const clean = Math.max(0, Number(limitVal) || 0);
     try {
-      await api.adminUpdateUser(u.id, { action: 'set_daily_limit', dailyLimit: limitVal });
+      await api.adminUpdateUser(u.id, { action: 'set_daily_limit', dailyLimit: clean });
+      setEditingLimitId(null);
       loadUsers();
+      showToast(clean === 0 ? `${u.email} limit set to Unlimited` : `${u.email} limit set to ${clean}/day`);
     } catch (err) {
       setError(err.message);
     }
@@ -116,6 +153,7 @@ export function AdminPanel() {
     try {
       await api.adminUpdateUser(u.id, { action: 'toggle_revoke' });
       loadUsers();
+      showToast(u.revoked ? `Restored ${u.email}` : `Revoked ${u.email}`);
     } catch (err) {
       setError(err.message);
     }
@@ -126,6 +164,7 @@ export function AdminPanel() {
     try {
       await api.adminDeleteUser(u.id);
       loadUsers();
+      showToast(`Removed ${u.email}`);
     } catch (err) {
       setError(err.message);
     }
@@ -133,7 +172,7 @@ export function AdminPanel() {
 
   function copyCreds() {
     if (!issuedCreds) return;
-    const text = `Owlcast Invite\nEmail: ${issuedCreds.email}\nPassword: ${issuedCreds.password}\nIP Lock: ${issuedCreds.boundIp}\nDuration: ${issuedCreds.expires}`;
+    const text = `Owlcast Invite\nEmail: ${issuedCreds.email}\nPassword: ${issuedCreds.password}\nIP Lock: ${issuedCreds.boundIp}\nDuration: ${issuedCreds.expires}\nDaily Limit: ${issuedCreds.limit}`;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).catch(() => {});
     }
@@ -141,21 +180,109 @@ export function AdminPanel() {
     setTimeout(() => setCopied(false), 2000);
   }
 
+  const invitedUsers = users.filter((u) => u.role !== 'admin');
+  const activeUsersCount = invitedUsers.filter(
+    (u) => !u.revoked && formatExpiry(u.expiresAt) !== 'Expired'
+  ).length;
+  const unlimitedCount = invitedUsers.filter((u) => !u.dailyLimit || u.dailyLimit <= 0).length;
+
+  const filteredUsers = users.filter((u) => {
+    const q = search.trim().toLowerCase();
+    if (q && !u.email.toLowerCase().includes(q) && !u.name.toLowerCase().includes(q)) {
+      return false;
+    }
+    const exp = formatExpiry(u.expiresAt);
+    if (filter === 'active') return !u.revoked && exp !== 'Expired';
+    if (filter === 'revoked') return u.revoked;
+    if (filter === 'expired') return exp === 'Expired';
+    return true;
+  });
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      <section className="card card-highlight">
+      {toast && (
+        <div
+          style={{
+            padding: '10px 14px',
+            borderRadius: 9,
+            background: 'rgba(59, 130, 246, 0.14)',
+            border: '1px solid rgba(59, 130, 246, 0.35)',
+            color: '#93c5fd',
+            fontSize: 13,
+            fontWeight: 500,
+          }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* Admin Header + KPIs */}
+      <section className="card card-highlight anim-fade-up">
         <div className="pill-tag">
           <Lock size={12} />
           Email &amp; IP Bound Admin Console
         </div>
-        <h2 className="card-title">Admin Invite Vault</h2>
+        <h2 className="card-title" style={{ fontSize: 22 }}>
+          Admin Invite Vault
+        </h2>
         <p className="card-subtitle">
-          Locked to <span className="mono">altzyroop@gmail.com</span> · Current verified IP:{' '}
-          <span className="mono" style={{ color: '#93c5fd' }}>{adminIp || '—'}</span>
+          Locked to <span className="mono">altzyroop@gmail.com</span> · Verified IP:{' '}
+          <span className="mono" style={{ color: '#93c5fd' }}>
+            {adminIp || '—'}
+          </span>
         </p>
       </section>
 
-      <section className="card">
+      <section
+        className="anim-fade-up"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gap: 14,
+        }}
+      >
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+              Invited Users
+            </span>
+            <Users size={15} color="#818cf8" />
+          </div>
+          <div style={{ fontSize: 26, fontWeight: 700 }}>{invitedUsers.length}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+            {activeUsersCount} currently active
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+              Unlimited Plans
+            </span>
+            <InfinityIcon size={15} color="#4ade80" />
+          </div>
+          <div style={{ fontSize: 26, fontWeight: 700 }}>{unlimitedCount}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+            {invitedUsers.length - unlimitedCount} with daily cap
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+              Vault Protection
+            </span>
+            <ShieldCheck size={15} color="#60a5fa" />
+          </div>
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>Invite-Only</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+            Auto-expiry &amp; IP lock enabled
+          </div>
+        </div>
+      </section>
+
+      {/* Invite Form */}
+      <section className="card anim-fade-up">
         <h3 className="card-title" style={{ marginBottom: 14 }}>
           Invite User (Generates Random Password)
         </h3>
@@ -187,7 +314,7 @@ export function AdminPanel() {
                 IP Lock: {issuedCreds.boundIp}
               </div>
               <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Duration: {issuedCreds.expires}
+                Duration: {issuedCreds.expires} · Limit: {issuedCreds.limit}
               </div>
             </div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={copyCreds}>
@@ -253,30 +380,33 @@ export function AdminPanel() {
               </div>
             ) : (
               <div className="form-group">
-                <label className="form-label">Bind to IP Address (optional)</label>
+                <label className="form-label">Daily Message Limit (0 = Unlimited)</label>
                 <input
-                  type="text"
-                  className="input mono"
-                  placeholder="Leave blank for any IP"
-                  value={boundIp}
-                  onChange={(e) => setBoundIp(e.target.value)}
+                  type="number"
+                  min={0}
+                  className="input"
+                  placeholder="0 for Unlimited"
+                  value={dailyLimit}
+                  onChange={(e) => setDailyLimit(e.target.value)}
                 />
               </div>
             )}
           </div>
 
           <div className="form-row">
-            <div className="form-group">
-              <label className="form-label">Daily Message Limit (0 = Unlimited)</label>
-              <input
-                type="number"
-                min={0}
-                className="input"
-                placeholder="0 for Unlimited"
-                value={dailyLimit}
-                onChange={(e) => setDailyLimit(e.target.value)}
-              />
-            </div>
+            {durationPreset === 'custom' && (
+              <div className="form-group">
+                <label className="form-label">Daily Message Limit (0 = Unlimited)</label>
+                <input
+                  type="number"
+                  min={0}
+                  className="input"
+                  placeholder="0 for Unlimited"
+                  value={dailyLimit}
+                  onChange={(e) => setDailyLimit(e.target.value)}
+                />
+              </div>
+            )}
             <div className="form-group">
               <label className="form-label">Bind to IP Address (optional)</label>
               <input
@@ -296,113 +426,210 @@ export function AdminPanel() {
         </form>
       </section>
 
-      <section className="card">
-        <h3 className="card-title" style={{ marginBottom: 14 }}>
-          Authorized Users ({users.length})
-        </h3>
+      {/* Authorized Users List with Search & Filters */}
+      <section className="card anim-fade-up">
+        <div className="card-header" style={{ flexWrap: 'wrap' }}>
+          <div>
+            <h3 className="card-title">Authorized Users ({filteredUsers.length})</h3>
+            <p className="card-subtitle">Manage invite durations, daily limits, and access.</p>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ position: 'relative' }}>
+              <Search
+                size={14}
+                color="#71717a"
+                style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+              />
+              <input
+                type="text"
+                className="input"
+                placeholder="Search email or name…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7, width: 200 }}
+              />
+            </div>
+
+            <div className="segmented" style={{ width: 'auto' }}>
+              {['all', 'active', 'revoked', 'expired'].map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={`segmented-btn ${filter === f ? 'active' : ''}`}
+                  style={{ padding: '5px 10px', fontSize: 12 }}
+                  onClick={() => setFilter(f)}
+                >
+                  {f.charAt(0).toUpperCase() + f.slice(1)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         <div className="campaign-list">
-          {users.map((u) => {
-            const isAdmin = u.role === 'admin';
-            const expiryText = formatExpiry(u.expiresAt);
-            const isExpired = expiryText === 'Expired';
-            return (
-              <div key={u.id} className="campaign-item">
-                <div className="campaign-top">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                    <img src={u.avatar} alt={u.name} className="user-avatar" />
-                    <strong>{u.name}</strong>
-                    <span className="mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      {u.email}
-                    </span>
-                    <span className={`status-dot ${isAdmin ? 'status-active' : 'status-idle'}`}>
-                      {isAdmin ? 'ADMIN' : 'INVITED'}
-                    </span>
-                    {u.revoked && <span className="status-dot status-error">Revoked</span>}
-                    {!isAdmin && (
-                      <span
-                        className={`stat-chip mono ${isExpired ? 'status-error' : ''}`}
-                        style={{ fontSize: 11.5 }}
-                      >
-                        <Clock size={12} />
-                        {expiryText}
+          {filteredUsers.length === 0 ? (
+            <div className="empty-box">No matching users found.</div>
+          ) : (
+            filteredUsers.map((u) => {
+              const isAdmin = u.role === 'admin';
+              const expiryText = formatExpiry(u.expiresAt);
+              const isExpired = expiryText === 'Expired';
+              const isEditingLimit = editingLimitId === u.id;
+
+              return (
+                <div key={u.id} className="campaign-item">
+                  <div className="campaign-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <img src={u.avatar} alt={u.name} className="user-avatar" />
+                      <strong>{u.name}</strong>
+                      <span className="mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        {u.email}
                       </span>
-                    )}
-                    <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
-                      Limit: {u.dailyLimit > 0 ? `${u.dailyLimit}/d` : '∞'}
-                    </span>
-                    {u.boundIp && (
+                      <span className={`status-dot ${isAdmin ? 'status-active' : 'status-idle'}`}>
+                        {isAdmin ? 'ADMIN' : 'INVITED'}
+                      </span>
+                      {u.revoked && <span className="status-dot status-error">Revoked</span>}
+                      {!isAdmin && (
+                        <span
+                          className={`stat-chip mono ${isExpired ? 'status-error' : ''}`}
+                          style={{ fontSize: 11.5 }}
+                        >
+                          <Clock size={12} />
+                          {expiryText}
+                        </span>
+                      )}
                       <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
-                        IP: {u.boundIp}
+                        Limit: {u.dailyLimit > 0 ? `${u.dailyLimit}/d` : '∞'}
                       </span>
+                      {u.boundIp && (
+                        <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
+                          IP: {u.boundIp}
+                        </span>
+                      )}
+                    </div>
+
+                    {!isAdmin && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleSetDuration(u, 7)}
+                          title="Set expiry to 7 days"
+                        >
+                          7d
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleSetDuration(u, 30)}
+                          title="Set expiry to 30 days"
+                        >
+                          30d
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleSetDuration(u, 0)}
+                          title="Set Lifetime"
+                        >
+                          ∞
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            if (isEditingLimit) {
+                              setEditingLimitId(null);
+                            } else {
+                              setEditingLimitId(u.id);
+                              setEditingLimitVal(String(u.dailyLimit || 0));
+                            }
+                          }}
+                          title="Set custom daily limit"
+                        >
+                          <SlidersHorizontal size={12} />
+                          Limit
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleResetPassword(u)}
+                          title="Generate new random password"
+                        >
+                          <RefreshCw size={13} />
+                          Reset
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleToggleRevoke(u)}
+                          title={u.revoked ? 'Restore access' : 'Revoke access'}
+                        >
+                          {u.revoked ? <ShieldCheck size={13} /> : <Ban size={13} />}
+                          {u.revoked ? 'Restore' : 'Revoke'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleDelete(u)}
+                          title="Delete user"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
                     )}
                   </div>
 
-                  {!isAdmin && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  {isEditingLimit && !isAdmin && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        paddingTop: 8,
+                        borderTop: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                        Daily limit (0 = Unlimited):
+                      </span>
+                      <input
+                        type="number"
+                        min={0}
+                        className="input"
+                        style={{ width: 110, padding: '6px 10px' }}
+                        value={editingLimitVal}
+                        onChange={(e) => setEditingLimitVal(e.target.value)}
+                      />
                       <button
                         type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleSetDuration(u, 7)}
-                        title="Reset expiry to 7 days from now"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleSetDailyLimit(u, editingLimitVal)}
                       >
-                        7d
+                        Save
                       </button>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => handleSetDuration(u, 30)}
-                        title="Reset expiry to 30 days from now"
+                        onClick={() => handleSetDailyLimit(u, 0)}
                       >
-                        30d
+                        Unlimited (∞)
                       </button>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => handleSetDuration(u, 0)}
-                        title="Set Lifetime (never expires)"
+                        onClick={() => setEditingLimitId(null)}
                       >
-                        ∞ Time
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleSetDailyLimit(u, u.dailyLimit > 0 ? 0 : 500)}
-                        title="Toggle Unlimited vs 500/day limit"
-                      >
-                        {u.dailyLimit > 0 ? '∞ Limit' : '500/d'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleResetPassword(u)}
-                        title="Generate new random password"
-                      >
-                        <RefreshCw size={13} />
-                        Reset
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleToggleRevoke(u)}
-                        title={u.revoked ? 'Restore access' : 'Revoke access'}
-                      >
-                        {u.revoked ? <ShieldCheck size={13} /> : <Ban size={13} />}
-                        {u.revoked ? 'Restore' : 'Revoke'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={() => handleDelete(u)}
-                        title="Delete user"
-                      >
-                        <Trash2 size={13} />
+                        Cancel
                       </button>
                     </div>
                   )}
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </section>
     </div>

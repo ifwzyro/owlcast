@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
+import { X, ChevronDown, ChevronUp, Plus, Trash2, HelpCircle } from 'lucide-react';
 import { api } from '../api.js';
 
 export function CreateCampaignModal({ accounts, initialCampaign = null, onClose, onCreated }) {
@@ -23,6 +23,8 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
   const [channelsText, setChannelsText] = useState(
     initialCampaign?.targetChannels?.join('\n') || ''
   );
+  const [dmWebhookUrl, setDmWebhookUrl] = useState(initialCampaign?.dmWebhookUrl || '');
+  const [showWebhookHelp, setShowWebhookHelp] = useState(false);
 
   const [showChannelHelp, setShowChannelHelp] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -77,6 +79,7 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
       windowStart,
       windowEnd,
       targetChannels: parsedChannels,
+      dmWebhookUrl: dmWebhookUrl.trim(),
       startImmediately: true,
     };
     try {
@@ -311,6 +314,33 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
             />
           </div>
 
+          <div className="form-group">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <label className="form-label">DM Logging — Discord Webhook URL (optional)</label>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 22, height: 22, borderRadius: '999px' }}
+                onClick={() => setShowWebhookHelp(true)}
+                title="How to create a Discord Webhook URL"
+                aria-label="How to create a Discord Webhook URL"
+              >
+                <HelpCircle size={13} />
+              </button>
+            </div>
+            <input
+              type="url"
+              className="input mono"
+              placeholder="https://discord.com/api/webhooks/... (leave empty to skip)"
+              value={dmWebhookUrl}
+              onChange={(e) => setDmWebhookUrl(e.target.value)}
+            />
+            <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              Forwards all DMs &amp; direct @user pings in servers (ignores @here / @everyone) to
+              your webhook.
+            </span>
+          </div>
+
           <div className="accordion">
             <button
               type="button"
@@ -390,6 +420,60 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
             </button>
           </div>
         </form>
+
+        {showWebhookHelp && (
+          <div className="modal-backdrop" onClick={() => setShowWebhookHelp(false)}>
+            <div
+              className="modal-panel"
+              style={{ maxWidth: 440 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-header">
+                <div>
+                  <h3 className="modal-title">How to Create a Discord Webhook</h3>
+                  <p className="modal-desc">Takes 15 seconds in any Discord server you own.</p>
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => setShowWebhookHelp(false)}
+                  aria-label="Close"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <ol
+                style={{
+                  margin: 0,
+                  paddingLeft: 20,
+                  color: 'var(--text-secondary)',
+                  fontSize: 13.5,
+                  lineHeight: 1.75,
+                }}
+              >
+                <li>Open your Discord server (or create a private server for logs).</li>
+                <li>
+                  Right-click the channel you want logs sent to → <strong>Edit Channel</strong>.
+                </li>
+                <li>
+                  Go to <strong>Integrations → Webhooks → New Webhook</strong>.
+                </li>
+                <li>
+                  Click <strong>Copy Webhook URL</strong> and paste it into the DM Logging field.
+                </li>
+              </ol>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => setShowWebhookHelp(false)}
+                >
+                  Got it
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

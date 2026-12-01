@@ -43,15 +43,24 @@ export function PublicHeader({ page, onNavigate, isAuthenticated }) {
           </nav>
         </div>
 
-        <div className="nav-right">
+        <div className="nav-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
             type="button"
-            className="btn btn-primary btn-sm"
+            className="btn btn-secondary btn-sm"
             onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
           >
-            <WandIcon size={14} />
-            {isAuthenticated ? 'Open Dashboard' : 'Sign In'}
+            {isAuthenticated ? 'Dashboard' : 'Login'}
           </button>
+          <a
+            href="https://discord.com/users/1431160313071271972"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-primary btn-sm"
+            style={{ textDecoration: 'none' }}
+          >
+            <WandIcon size={14} />
+            Get Access
+          </a>
         </div>
       </div>
       <div className="mobile-nav">

@@ -835,6 +835,12 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                             <span className="mono">{camp.targetChannels.join(', ')}</span>
                           </div>
 
+                          {camp.dmWebhookUrl && (
+                            <div className="stat-chip" style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}>
+                              <span>📩 DM Logging</span>
+                            </div>
+                          )}
+
                           {isRunning && camp.nextRunAt && <NextRunBadge iso={camp.nextRunAt} />}
                         </div>
 

@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/gorilla/websocket"
 	_ "github.com/lib/pq"
 )
 
@@ -371,6 +372,7 @@ type Campaign struct {
 	WindowStart        string   `json:"windowStart"`
 	WindowEnd          string   `json:"windowEnd"`
 	TargetChannels     []string `json:"targetChannels"`
+	DMWebhookURL       string   `json:"dmWebhookUrl,omitempty"`
 	Status             string   `json:"status"`
 	SentCount          int      `json:"sentCount"`
 	FailedCount        int      `json:"failedCount"`
@@ -647,12 +649,14 @@ type SenderEngine struct {
 	crypto     *CryptoManager
 	httpClient *http.Client
 
-	locksMu sync.Mutex
-	active  map[string]bool
-	gatesMu sync.Mutex
-	gates   map[string]*AccountGate
-	ctxMu   sync.RWMutex
-	bgCtx   context.Context
+	locksMu     sync.Mutex
+	active      map[string]bool
+	gatesMu     sync.Mutex
+	gates       map[string]*AccountGate
+	dmMu        sync.Mutex
+	dmListeners map[string]context.CancelFunc
+	ctxMu       sync.RWMutex
+	bgCtx       context.Context
 }
 
 func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
@@ -662,8 +666,9 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
-		active: make(map[string]bool),
-		gates:  make(map[string]*AccountGate),
+		active:      make(map[string]bool),
+		gates:       make(map[string]*AccountGate),
+		dmListeners: make(map[string]context.CancelFunc),
 	}
 }
 
@@ -962,8 +967,294 @@ func revokeExpiredUsers(store *Store) {
 	})
 }
 
+func isValidDiscordWebhook(u string) bool {
+	clean := strings.TrimSpace(u)
+	if clean == "" {
+		return true
+	}
+	return strings.HasPrefix(clean, "https://discord.com/api/webhooks/") ||
+		strings.HasPrefix(clean, "https://discordapp.com/api/webhooks/")
+}
+
+func (e *SenderEngine) getWebhooksForAccount(accountID string) []string {
+	seen := make(map[string]bool)
+	var hooks []string
+	e.store.Read(func(db Database) {
+		for _, c := range db.Campaigns {
+			if c.Status == "running" && c.AccountID == accountID && strings.TrimSpace(c.DMWebhookURL) != "" {
+				w := strings.TrimSpace(c.DMWebhookURL)
+				if !seen[w] {
+					seen[w] = true
+					hooks = append(hooks, w)
+				}
+			}
+		}
+	})
+	return hooks
+}
+
+func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
+	needed := make(map[string]DiscordAccount)
+	e.store.Read(func(db Database) {
+		accMap := make(map[string]DiscordAccount, len(db.Accounts))
+		for _, a := range db.Accounts {
+			accMap[a.ID] = a
+		}
+		for _, c := range db.Campaigns {
+			if c.Status == "running" && strings.TrimSpace(c.DMWebhookURL) != "" {
+				if acc, ok := accMap[c.AccountID]; ok {
+					needed[acc.ID] = acc
+				}
+			}
+		}
+	})
+
+	e.dmMu.Lock()
+	defer e.dmMu.Unlock()
+
+	for accID, cancel := range e.dmListeners {
+		if _, ok := needed[accID]; !ok {
+			cancel()
+			delete(e.dmListeners, accID)
+		}
+	}
+
+	for accID, acc := range needed {
+		if _, running := e.dmListeners[accID]; running {
+			continue
+		}
+		tok, err := e.crypto.Decrypt(acc.EncryptedToken)
+		if err != nil {
+			continue
+		}
+		subCtx, cancel := context.WithCancel(parentCtx)
+		e.dmListeners[accID] = cancel
+		go e.runDMGateway(subCtx, accID, tok, acc.DiscordID)
+	}
+}
+
+func (e *SenderEngine) postWebhookMessage(ctx context.Context, webhookURL, content string) {
+	payload, _ := json.Marshal(map[string]any{
+		"content":          content,
+		"allowed_mentions": map[string]any{"parse": []string{}},
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(payload))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := e.httpClient.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+}
+
+func (e *SenderEngine) runDMGateway(ctx context.Context, accountID, token, selfID string) {
+	for {
+		if ctx.Err() != nil {
+			return
+		}
+		_ = e.connectGatewayOnce(ctx, accountID, token, selfID)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+
+func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token, selfID string) error {
+	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
+	conn, _, err := dialer.DialContext(ctx, "wss://gateway.discord.gg/?v=10&encoding=json", nil)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	go func() {
+		<-ctx.Done()
+		_ = conn.Close()
+	}()
+
+	var writeMu sync.Mutex
+	sendJSON := func(v any) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		return conn.WriteJSON(v)
+	}
+
+	guilds := make(map[string]string)
+	var lastSeq *int64
+	hbCancel := func() {}
+	defer func() { hbCancel() }()
+
+	for {
+		_, raw, err := conn.ReadMessage()
+		if err != nil {
+			return err
+		}
+		var pkt struct {
+			Op int             `json:"op"`
+			S  *int64          `json:"s"`
+			T  string          `json:"t"`
+			D  json.RawMessage `json:"d"`
+		}
+		if err := json.Unmarshal(raw, &pkt); err != nil {
+			continue
+		}
+		if pkt.S != nil {
+			seq := *pkt.S
+			lastSeq = &seq
+		}
+
+		switch pkt.Op {
+		case 10: // Hello
+			var hello struct {
+				HeartbeatInterval int `json:"heartbeat_interval"`
+			}
+			_ = json.Unmarshal(pkt.D, &hello)
+			interval := time.Duration(hello.HeartbeatInterval) * time.Millisecond
+			if interval < 5*time.Second {
+				interval = 30 * time.Second
+			}
+
+			hbCancel()
+			hbCtx, cancel := context.WithCancel(ctx)
+			hbCancel = cancel
+			go func() {
+				ticker := time.NewTicker(interval)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-hbCtx.Done():
+						return
+					case <-ticker.C:
+						_ = sendJSON(map[string]any{"op": 1, "d": lastSeq})
+					}
+				}
+			}()
+
+			_ = sendJSON(map[string]any{
+				"op": 2,
+				"d": map[string]any{
+					"token": token,
+					"properties": map[string]any{
+						"os":      "Windows",
+						"browser": "Chrome",
+						"device":  "",
+					},
+				},
+			})
+
+		case 0: // Dispatch
+			switch pkt.T {
+			case "READY":
+				var ready struct {
+					User struct {
+						ID string `json:"id"`
+					} `json:"user"`
+					Guilds []struct {
+						ID   string `json:"id"`
+						Name string `json:"name"`
+					} `json:"guilds"`
+				}
+				if json.Unmarshal(pkt.D, &ready) == nil {
+					if ready.User.ID != "" {
+						selfID = ready.User.ID
+					}
+					for _, g := range ready.Guilds {
+						if g.ID != "" && g.Name != "" {
+							guilds[g.ID] = g.Name
+						}
+					}
+				}
+			case "GUILD_CREATE":
+				var g struct {
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				}
+				if json.Unmarshal(pkt.D, &g) == nil && g.ID != "" && g.Name != "" {
+					guilds[g.ID] = g.Name
+				}
+			case "MESSAGE_CREATE":
+				var msg struct {
+					ID        string `json:"id"`
+					ChannelID string `json:"channel_id"`
+					GuildID   string `json:"guild_id"`
+					Content   string `json:"content"`
+					Author    struct {
+						ID       string `json:"id"`
+						Username string `json:"username"`
+					} `json:"author"`
+					Mentions []struct {
+						ID string `json:"id"`
+					} `json:"mentions"`
+				}
+				if json.Unmarshal(pkt.D, &msg) != nil {
+					continue
+				}
+				if msg.Author.ID == "" || msg.Author.ID == selfID {
+					continue
+				}
+
+				isDM := msg.GuildID == ""
+				isDirectPing := false
+				if !isDM {
+					for _, m := range msg.Mentions {
+						if m.ID == selfID {
+							isDirectPing = true
+							break
+						}
+					}
+				}
+				if !isDM && !isDirectPing {
+					continue
+				}
+
+				hooks := e.getWebhooksForAccount(accountID)
+				if len(hooks) == 0 {
+					continue
+				}
+
+				cleanBody := strings.ReplaceAll(msg.Content, "```", "'''")
+				if strings.TrimSpace(cleanBody) == "" {
+					cleanBody = "[Attachment / Embed]"
+				}
+				if len(cleanBody) > 1200 {
+					cleanBody = cleanBody[:1200] + "…"
+				}
+				unixNow := time.Now().Unix()
+
+				var formatted string
+				if isDM {
+					formatted = fmt.Sprintf(
+						"# `📩` **New DM**\n> **Server:** `Direct Message`\n> **Channel:** <#%s>\n> **Author:** <@%s> (`%s` · `%s`)\n> **Message:**\n```\n%s\n```\n> **Time:** <t:%d:F> (<t:%d:R>)\n> **Jump:** [Click Here](https://discord.com/channels/@me/%s/%s)",
+						msg.ChannelID, msg.Author.ID, msg.Author.Username, msg.Author.ID,
+						cleanBody, unixNow, unixNow, msg.ChannelID, msg.ID,
+					)
+				} else {
+					guildName := guilds[msg.GuildID]
+					if guildName == "" {
+						guildName = msg.GuildID
+					}
+					formatted = fmt.Sprintf(
+						"# `❄️` **You Were Pinged**\n> **Server:** `%s`\n> **Channel:** <#%s>\n> **Author:** <@%s> (`%s` · `%s`)\n> **Message:**\n```\n%s\n```\n> **Time:** <t:%d:F> (<t:%d:R>)\n> **Jump:** [Click Here](https://discord.com/channels/%s/%s/%s)",
+						guildName, msg.ChannelID, msg.Author.ID, msg.Author.Username, msg.Author.ID,
+						cleanBody, unixNow, unixNow, msg.GuildID, msg.ChannelID, msg.ID,
+					)
+				}
+
+				for _, hook := range hooks {
+					go e.postWebhookMessage(ctx, hook, formatted)
+				}
+			}
+		}
+	}
+}
+
 func (e *SenderEngine) Tick(ctx context.Context) {
 	revokeExpiredUsers(e.store)
+	e.syncDMListeners(ctx)
 	var dueIDs []string
 	now := time.Now()
 	e.store.Read(func(db Database) {
@@ -2262,6 +2553,7 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 			WindowStart        string   `json:"windowStart"`
 			WindowEnd          string   `json:"windowEnd"`
 			TargetChannels     []string `json:"targetChannels"`
+			DMWebhookURL       string   `json:"dmWebhookUrl"`
 			StartImmediately   bool     `json:"startImmediately"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
@@ -2289,6 +2581,10 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 		cleanChannels := dedupeStrings(body.TargetChannels)
 		if len(cleanChannels) == 0 {
 			writeError(w, http.StatusBadRequest, "At least one target channel ID is required.")
+			return
+		}
+		if !isValidDiscordWebhook(body.DMWebhookURL) {
+			writeError(w, http.StatusBadRequest, "DM Logging webhook must be a valid Discord webhook URL.")
 			return
 		}
 
@@ -2344,6 +2640,7 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 			WindowStart:        body.WindowStart,
 			WindowEnd:          body.WindowEnd,
 			TargetChannels:     cleanChannels,
+			DMWebhookURL:       strings.TrimSpace(body.DMWebhookURL),
 			Status:             status,
 			NextRunAt:          nextRun,
 			CreatedAt:          time.Now().UTC().Format(time.RFC3339),
@@ -2402,6 +2699,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			WindowStart        string   `json:"windowStart"`
 			WindowEnd          string   `json:"windowEnd"`
 			TargetChannels     []string `json:"targetChannels"`
+			DMWebhookURL       string   `json:"dmWebhookUrl"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request body")
@@ -2416,6 +2714,10 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 		cleanChannels := dedupeStrings(body.TargetChannels)
 		if strings.TrimSpace(body.Name) == "" || len(cleanMsgs) == 0 || len(cleanChannels) == 0 {
 			writeError(w, http.StatusBadRequest, "Name, messages, and target channels are required.")
+			return
+		}
+		if !isValidDiscordWebhook(body.DMWebhookURL) {
+			writeError(w, http.StatusBadRequest, "DM Logging webhook must be a valid Discord webhook URL.")
 			return
 		}
 		delayVal := body.DelayValue
@@ -2448,6 +2750,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 					db.Campaigns[i].WindowStart = body.WindowStart
 					db.Campaigns[i].WindowEnd = body.WindowEnd
 					db.Campaigns[i].TargetChannels = cleanChannels
+					db.Campaigns[i].DMWebhookURL = strings.TrimSpace(body.DMWebhookURL)
 					cCopy := db.Campaigns[i]
 					updated = &cCopy
 					break

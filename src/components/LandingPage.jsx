@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
-import { PremiumRibbonCard } from './PremiumRibbonCard.jsx';
+import { ArcaneAccessCard } from './ArcaneAccessCard.jsx';
 
 export function LandingPage({ onNavigate, isAuthenticated }) {
   const [previewSent, setPreviewSent] = useState(142);
@@ -78,14 +78,23 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
               zIndex: 1,
             }}
           >
+            <a
+              href="https://discord.com/users/1431160313071271972"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary"
+              style={{ padding: '12px 24px', fontSize: 14.5, textDecoration: 'none' }}
+            >
+              Get Access
+              <ArrowRight size={16} />
+            </a>
             <button
               type="button"
-              className="btn btn-primary"
-              style={{ padding: '12px 24px', fontSize: 14.5 }}
+              className="btn btn-secondary"
+              style={{ padding: '12px 22px', fontSize: 14.5 }}
               onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             >
-              {isAuthenticated ? 'Open Dashboard' : 'Sign In to Owlcast'}
-              <ArrowRight size={16} />
+              {isAuthenticated ? 'Open Dashboard' : 'Login'}
             </button>
             <button
               type="button"
@@ -250,9 +259,121 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
           </div>
 
           <div className="anim-float">
-            <PremiumRibbonCard
+            <ArcaneAccessCard
+              isAuthenticated={isAuthenticated}
               onAction={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             />
+          </div>
+        </section>
+
+        {/* DM Logging Feature Showcase */}
+        <section className="card card-highlight anim-fade-up">
+          <div className="pill-tag" style={{ marginBottom: 10 }}>
+            📩 DM Logging
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gap: 20,
+              alignItems: 'center',
+            }}
+          >
+            <div>
+              <h2 className="card-title" style={{ fontSize: 22, marginBottom: 8 }}>
+                Never Miss a DM or Direct Ping
+              </h2>
+              <p className="card-subtitle" style={{ marginBottom: 14 }}>
+                Optionally paste a Discord Webhook URL when creating a campaign. Owlcast listens
+                for incoming Direct Messages and direct <span className="mono">@user</span> pings in
+                servers (automatically ignoring <span className="mono">@everyone</span> and{' '}
+                <span className="mono">@here</span>) and forwards them straight to your private
+                log channel with a one-click Jump link.
+              </p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span className="stat-chip">📩 New DMs</span>
+                <span className="stat-chip">❄️ Direct Server Pings</span>
+                <span className="stat-chip">🚫 Ignores @everyone / @here</span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gap: 10,
+              }}
+            >
+              <div
+                style={{
+                  background: '#0d0d12',
+                  border: '1px solid #23232e',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  fontSize: 12.5,
+                  lineHeight: 1.55,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
+                  ❄️ You Were Pinged
+                </div>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  <strong>Server:</strong> <span className="mono">Zero&apos;s Server</span> ·{' '}
+                  <strong>Channel:</strong> <span style={{ color: '#93c5fd' }}>#general</span>
+                </div>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  <strong>Author:</strong> <span style={{ color: '#93c5fd' }}>@19ag</span>
+                </div>
+                <div
+                  className="mono"
+                  style={{
+                    marginTop: 6,
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    background: '#14141b',
+                    color: '#e4e4e7',
+                  }}
+                >
+                  &lt;@you&gt; check this out
+                </div>
+                <div style={{ marginTop: 6, fontSize: 11.5, color: '#60a5fa' }}>
+                  Jump: Click Here ↗
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: '#0d0d12',
+                  border: '1px solid #23232e',
+                  borderRadius: 10,
+                  padding: '12px 14px',
+                  fontSize: 12.5,
+                  lineHeight: 1.55,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
+                  📩 New DM
+                </div>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  <strong>Server:</strong> <span className="mono">Direct Message</span> ·{' '}
+                  <strong>Author:</strong> <span style={{ color: '#93c5fd' }}>@19ag</span>
+                </div>
+                <div
+                  className="mono"
+                  style={{
+                    marginTop: 6,
+                    padding: '6px 8px',
+                    borderRadius: 6,
+                    background: '#14141b',
+                    color: '#e4e4e7',
+                  }}
+                >
+                  hi
+                </div>
+                <div style={{ marginTop: 6, fontSize: 11.5, color: '#60a5fa' }}>
+                  Jump: Click Here ↗
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       </main>
