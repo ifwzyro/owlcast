@@ -233,7 +233,7 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
             <div className="form-row">
               <input
                 type="number"
-                min={1}
+                min={delayUnit === 'seconds' ? 30 : 1}
                 className="input"
                 value={delayValue}
                 onChange={(e) => setDelayValue(e.target.value)}
@@ -248,6 +248,12 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
                 <option value="hours">Hours</option>
               </select>
             </div>
+            {delayUnit === 'seconds' && Number(delayValue) < 30 && (
+              <span style={{ fontSize: 11.5, color: '#fbbf24' }}>
+                Minimum safe interval is 30 seconds to protect your Discord account from token
+                invalidation.
+              </span>
+            )}
           </div>
 
           <div

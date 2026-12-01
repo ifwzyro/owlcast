@@ -376,6 +376,7 @@ type Campaign struct {
 	Status             string   `json:"status"`
 	SentCount          int      `json:"sentCount"`
 	FailedCount        int      `json:"failedCount"`
+	ConsecutiveErrors  int      `json:"consecutiveErrors,omitempty"`
 	LastSentAt         *string  `json:"lastSentAt"`
 	NextRunAt          *string  `json:"nextRunAt"`
 	LastError          *string  `json:"lastError"`
@@ -634,6 +635,30 @@ const (
 	browserUA      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
+var superPropsB64 = base64.StdEncoding.EncodeToString([]byte(
+	`{"os":"Windows","browser":"Chrome","device":"","system_locale":"en-US","browser_user_agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36","browser_version":"131.0.0.0","os_version":"10","referrer":"","referring_domain":"","referrer_current":"","referring_domain_current":"","release_channel":"stable","client_build_number":345678,"client_event_source":null}`,
+))
+
+func applyDiscordHeaders(req *http.Request, token string) {
+	req.Header.Set("Authorization", token)
+	req.Header.Set("User-Agent", browserUA)
+	req.Header.Set("X-Super-Properties", superPropsB64)
+	req.Header.Set("X-Discord-Locale", "en-US")
+	req.Header.Set("X-Discord-Timezone", "America/New_York")
+	req.Header.Set("Origin", "https://discord.com")
+	req.Header.Set("Referer", "https://discord.com/channels/@me")
+}
+
+func discordSnowflakeNonce() string {
+	// Discord epoch: 1420070400000 ms
+	ms := time.Now().UnixMilli() - 1420070400000
+	if ms < 0 {
+		ms = 0
+	}
+	sf := (uint64(ms) << 22) | uint64(mrand.Intn(4096))
+	return strconv.FormatUint(sf, 10)
+}
+
 type DiscordVerification struct {
 	Valid      bool
 	Token      string
@@ -707,8 +732,7 @@ func (e *SenderEngine) VerifyToken(ctx context.Context, rawToken string) Discord
 	if err != nil {
 		return DiscordVerification{Valid: false, Error: err.Error()}
 	}
-	req.Header.Set("Authorization", clean)
-	req.Header.Set("User-Agent", browserUA)
+	applyDiscordHeaders(req, clean)
 
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
@@ -778,12 +802,11 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 
 	if typingSim {
 		tReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/typing", discordAPIBase, cleanCh), nil)
-		tReq.Header.Set("Authorization", token)
-		tReq.Header.Set("User-Agent", browserUA)
+		applyDiscordHeaders(tReq, token)
 		if tResp, err := e.httpClient.Do(tReq); err == nil {
 			_ = tResp.Body.Close()
 		}
-		typingWait := time.Duration(800+mrand.Intn(1000)) * time.Millisecond
+		typingWait := time.Duration(1200+mrand.Intn(1600)) * time.Millisecond
 		select {
 		case <-time.After(typingWait):
 		case <-ctx.Done():
@@ -793,6 +816,7 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 
 	payload, _ := json.Marshal(map[string]any{
 		"content": content,
+		"nonce":   discordSnowflakeNonce(),
 		"tts":     false,
 		"flags":   0,
 	})
@@ -800,9 +824,8 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	if err != nil {
 		return SendResult{OK: false, Error: err.Error()}
 	}
-	req.Header.Set("Authorization", token)
+	applyDiscordHeaders(req, token)
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", browserUA)
 
 	resp, err := e.httpClient.Do(req)
 	if err != nil {
@@ -882,8 +905,8 @@ func computeNextDelay(c Campaign) time.Duration {
 	case "hours":
 		base = time.Duration(val) * time.Hour
 	}
-	if base < 5*time.Second {
-		base = 5 * time.Second
+	if base < 30*time.Second {
+		base = 30 * time.Second
 	}
 	jitter := c.JitterPercent
 	if jitter < 0 {
@@ -894,8 +917,8 @@ func computeNextDelay(c Campaign) time.Duration {
 	}
 	factor := 1.0 + ((mrand.Float64()*2.0 - 1.0) * float64(jitter) / 100.0)
 	d := time.Duration(float64(base) * factor)
-	if d < 5*time.Second {
-		return 5 * time.Second
+	if d < 30*time.Second {
+		return 30 * time.Second
 	}
 	return d
 }
@@ -1064,24 +1087,36 @@ func (e *SenderEngine) postWebhookMessage(ctx context.Context, webhookURL, conte
 }
 
 func (e *SenderEngine) runDMGateway(ctx context.Context, accountID, token, selfID string) {
+	backoff := 15 * time.Second
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		_ = e.connectGatewayOnce(ctx, accountID, token, selfID)
+		fatal, err := e.connectGatewayOnce(ctx, accountID, token, selfID)
+		if fatal {
+			log.Printf("DM gateway stopped (fatal close) for account %s: %v", accountID, err)
+			return
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(5 * time.Second):
+		case <-time.After(backoff):
+		}
+		if backoff < 120*time.Second {
+			backoff *= 2
 		}
 	}
 }
 
-func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token, selfID string) error {
-	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
-	conn, _, err := dialer.DialContext(ctx, "wss://gateway.discord.gg/?v=10&encoding=json", nil)
+func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token, selfID string) (bool, error) {
+	dialer := websocket.Dialer{HandshakeTimeout: 12 * time.Second}
+	wsHeaders := http.Header{
+		"User-Agent": []string{browserUA},
+		"Origin":     []string{"https://discord.com"},
+	}
+	conn, _, err := dialer.DialContext(ctx, "wss://gateway.discord.gg/?v=10&encoding=json", wsHeaders)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer conn.Close()
 
@@ -1105,7 +1140,12 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 	for {
 		_, raw, err := conn.ReadMessage()
 		if err != nil {
-			return err
+			if closeErr, ok := err.(*websocket.CloseError); ok {
+				if closeErr.Code == 4004 || closeErr.Code == 4010 || closeErr.Code == 4011 || closeErr.Code == 4013 || closeErr.Code == 4014 {
+					return true, err
+				}
+			}
+			return false, err
 		}
 		var pkt struct {
 			Op int             `json:"op"`
@@ -1151,12 +1191,26 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 			_ = sendJSON(map[string]any{
 				"op": 2,
 				"d": map[string]any{
-					"token": token,
+					"token":        token,
+					"capabilities": 30717,
 					"properties": map[string]any{
-						"os":      "Windows",
-						"browser": "Chrome",
-						"device":  "",
+						"os":                  "Windows",
+						"browser":             "Chrome",
+						"device":              "",
+						"system_locale":       "en-US",
+						"browser_user_agent":  browserUA,
+						"browser_version":     "131.0.0.0",
+						"os_version":          "10",
+						"release_channel":     "stable",
+						"client_build_number": 345678,
 					},
+					"presence": map[string]any{
+						"status":     "online",
+						"since":      0,
+						"activities": []any{},
+						"afk":        false,
+					},
+					"compress": false,
 				},
 			})
 
@@ -1483,6 +1537,7 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 
 			if res.OK {
 				cPtr.SentCount++
+				cPtr.ConsecutiveErrors = 0
 				cPtr.LastSentAt = &ts
 				cPtr.LastError = nil
 				if aPtr != nil {
@@ -1508,14 +1563,22 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 				logEntry.Detail = res.Error
 			} else {
 				cPtr.FailedCount++
+				cPtr.ConsecutiveErrors++
 				errStr := res.Error
 				cPtr.LastError = &errStr
 				if res.Fatal && cPtr.AutoPauseOnError {
 					cPtr.Status = "paused"
+					cPtr.NextRunAt = nil
 					pausedByProtection = true
 					if aPtr != nil {
 						aPtr.Status = "invalid"
 					}
+				} else if cPtr.ConsecutiveErrors >= 3 && cPtr.AutoPauseOnError {
+					pauseMsg := fmt.Sprintf("Auto-paused after 3 consecutive errors to protect account (%s)", res.Error)
+					cPtr.Status = "paused"
+					cPtr.NextRunAt = nil
+					cPtr.LastError = &pauseMsg
+					pausedByProtection = true
 				}
 				logEntry.Status = "error"
 				logEntry.Detail = res.Error
