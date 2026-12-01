@@ -31,6 +31,7 @@ export function TicketModal({ defaultEmail = '', defaultCategory = 'access', onC
     setLoading(true);
     try {
       const res = await api.createTicket({ email, subject, category, message });
+      localStorage.setItem('owlcast_ticket_email', res.ticket.email);
       setCreatedTicket(res.ticket);
       setLookupId(res.ticket.id);
       setLookupEmail(res.ticket.email);
@@ -148,9 +149,13 @@ export function TicketModal({ defaultEmail = '', defaultCategory = 'access', onC
                 </button>
               </div>
               <div className="modal-footer" style={{ marginTop: 8 }}>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTab('status')}>
-                  View Status
-                </button>
+                <a
+                  href="/tickets"
+                  className="btn btn-secondary btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  Open /tickets Page
+                </a>
                 <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
                   Done
                 </button>

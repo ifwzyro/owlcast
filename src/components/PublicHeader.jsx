@@ -44,6 +44,13 @@ export function PublicHeader({ page, onNavigate, isAuthenticated }) {
               >
                 FAQ
               </button>
+              <button
+                type="button"
+                className={`nav-pill ${page === 'tickets' ? 'active' : ''}`}
+                onClick={() => onNavigate('tickets')}
+              >
+                Tickets
+              </button>
             </nav>
           </div>
 
@@ -86,6 +93,13 @@ export function PublicHeader({ page, onNavigate, isAuthenticated }) {
             onClick={() => onNavigate('faq')}
           >
             FAQ
+          </button>
+          <button
+            type="button"
+            className={`nav-pill ${page === 'tickets' ? 'active' : ''}`}
+            onClick={() => onNavigate('tickets')}
+          >
+            Tickets
           </button>
         </div>
       </header>

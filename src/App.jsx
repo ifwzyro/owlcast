@@ -4,6 +4,7 @@ import { api, clearStoredAuth, getStoredAuth, setStoredAuth } from './api.js';
 import { LandingPage } from './components/LandingPage.jsx';
 import { DocsPage } from './components/DocsPage.jsx';
 import { FaqPage } from './components/FaqPage.jsx';
+import { TicketsPage } from './components/TicketsPage.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
 import { AdminPanel } from './components/AdminPanel.jsx';
@@ -13,6 +14,7 @@ const PATH_TO_PAGE = {
   '/': 'landing',
   '/docs': 'docs',
   '/faq': 'faq',
+  '/tickets': 'tickets',
   '/login': 'login',
   '/dashboard': 'dashboard',
   '/banana': 'banana',
@@ -22,6 +24,7 @@ const PAGE_TO_PATH = {
   landing: '/',
   docs: '/docs',
   faq: '/faq',
+  tickets: '/tickets',
   login: '/login',
   dashboard: '/dashboard',
   banana: '/banana',
@@ -90,6 +93,16 @@ export function App() {
 
   if (page === 'faq') {
     return <FaqPage onNavigate={navigate} isAuthenticated={Boolean(user)} />;
+  }
+
+  if (page === 'tickets') {
+    return (
+      <TicketsPage
+        onNavigate={navigate}
+        isAuthenticated={Boolean(user)}
+        userEmail={user?.email || ''}
+      />
+    );
   }
 
   // Hidden /banana admin route

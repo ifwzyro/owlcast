@@ -396,15 +396,16 @@ type ActivityLog struct {
 }
 
 type Ticket struct {
-	ID         string `json:"id"`
-	Email      string `json:"email"`
-	Subject    string `json:"subject"`
-	Category   string `json:"category"` // "access" | "support"
-	Message    string `json:"message"`
-	Status     string `json:"status"` // "open" | "replied" | "approved" | "closed"
-	AdminReply string `json:"adminReply,omitempty"`
-	CreatedAt  string `json:"createdAt"`
-	UpdatedAt  string `json:"updatedAt"`
+	ID              string `json:"id"`
+	Email           string `json:"email"`
+	Subject         string `json:"subject"`
+	Category        string `json:"category"` // "access" | "support"
+	Message         string `json:"message"`
+	Status          string `json:"status"` // "open" | "replied" | "approved" | "closed"
+	AdminReply      string `json:"adminReply,omitempty"`
+	GrantedPassword string `json:"grantedPassword,omitempty"`
+	CreatedAt       string `json:"createdAt"`
+	UpdatedAt       string `json:"updatedAt"`
 }
 
 type Database struct {
@@ -2961,6 +2962,30 @@ func (s *Server) handleLookupTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ticket": found})
 }
 
+func (s *Server) handleListTicketsByEmail(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
+	if !emailRegex.MatchString(email) {
+		writeError(w, http.StatusBadRequest, "Valid email is required.")
+		return
+	}
+	var list []Ticket
+	s.store.Read(func(db Database) {
+		for _, t := range db.Tickets {
+			if strings.EqualFold(t.Email, email) {
+				list = append(list, t)
+			}
+		}
+	})
+	if list == nil {
+		list = []Ticket{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tickets": list})
+}
+
 func (s *Server) handleAdminTickets(w http.ResponseWriter, _ *http.Request, _ *User) {
 	var list []Ticket
 	s.store.Read(func(db Database) {
@@ -3086,11 +3111,12 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					invitedUser = &pub
 				}
 
-				if strings.TrimSpace(body.Reply) != "" {
-					t.AdminReply = strings.TrimSpace(body.Reply)
-				} else {
-					t.AdminReply = "Access approved! Use your invited email and password on the Login page."
+				t.GrantedPassword = pw
+				note := strings.TrimSpace(body.Reply)
+				if note == "" {
+					note = "Access approved! Use these credentials on the Login page:"
 				}
+				t.AdminReply = fmt.Sprintf("%s\nEmail: %s\nPassword: %s", note, email, pw)
 				t.Status = "approved"
 				t.UpdatedAt = nowStr
 
@@ -3180,6 +3206,7 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/admin/tickets/", s.withAdmin(s.handleAdminTicketByID))
 	mux.Handle("/api/tickets", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleCreateTicket)))
 	mux.HandleFunc("/api/tickets/lookup", s.handleLookupTicket)
+	mux.Handle("/api/tickets/by-email", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleListTicketsByEmail)))
 	mux.HandleFunc("/api/accounts", s.withAuth(s.handleAccounts))
 	mux.HandleFunc("/api/accounts/", s.withAuth(s.handleAccountByID))
 	mux.HandleFunc("/api/campaigns", s.withAuth(s.handleCampaigns))
