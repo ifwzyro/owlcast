@@ -65,6 +65,12 @@ func NewCryptoManager(dataDir string) (*CryptoManager, error) {
 		}
 	}
 
+	if os.Getenv("VERCEL") == "1" {
+		seed := "owlcast-vercel:" + getAdminEnvPassword() + ":" + os.Getenv("VERCEL_PROJECT_PRODUCTION_URL")
+		sum := sha256.Sum256([]byte(seed))
+		return &CryptoManager{key: sum[:]}, nil
+	}
+
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -218,7 +224,7 @@ func (c *CryptoManager) VerifyToken(token, ip string) (string, error) {
 	if time.Now().Unix() > claims.Exp {
 		return "", errors.New("session expired")
 	}
-	if claims.IP != "" && ip != "" && claims.IP != ip {
+	if (os.Getenv("VERCEL") != "1" || os.Getenv("STRICT_IP_BIND") == "1") && claims.IP != "" && ip != "" && claims.IP != ip {
 		return "", errors.New("session IP mismatch")
 	}
 	return claims.UserID, nil
@@ -1107,8 +1113,39 @@ func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		w.Header().Set(
 			"Content-Security-Policy",
-			"default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://cdn.discordapp.com https://api.dicebear.com https://*.googleusercontent.com; connect-src 'self' https://challenges.cloudflare.com;",
+			"default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://cdn.discordapp.com https://api.dicebear.com https://*.googleusercontent.com; connect-src 'self' https://owlcast.bond https://*.owlcast.bond https://challenges.cloudflare.com;",
 		)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func CORSMiddleware(next http.Handler) http.Handler {
+	allowedOrigins := map[string]bool{
+		"https://owlcast.bond":     true,
+		"https://www.owlcast.bond": true,
+		"http://localhost:5173":    true,
+		"http://localhost:3001":    true,
+	}
+	if extra := strings.TrimSpace(os.Getenv("ALLOWED_ORIGINS")); extra != "" {
+		for _, o := range strings.Split(extra, ",") {
+			if clean := strings.TrimRight(strings.TrimSpace(o), "/"); clean != "" {
+				allowedOrigins[clean] = true
+			}
+		}
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := strings.TrimRight(r.Header.Get("Origin"), "/")
+		if origin != "" && allowedOrigins[origin] {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+			if r.Method == http.MethodOptions {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -1203,27 +1240,51 @@ func NewServer() (*Server, *SenderEngine, error) {
 	return srv, engine, nil
 }
 
+func getAdminEnvPassword() string {
+	for _, key := range []string{"OWLCAST_ADMIN_PASSWORD", "ADMIN_PASSWORD", "adminpassword", "ADMIN_PASS"} {
+		if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func (s *Server) ensureAdmin() error {
+	envPass := getAdminEnvPassword()
 	var hasAdmin bool
-	var needsPromote bool
+	var needsUpdate bool
 	s.store.Read(func(db Database) {
 		for _, u := range db.Users {
 			if strings.EqualFold(u.Email, AdminEmail) {
 				hasAdmin = true
 				if u.Role != "admin" {
-					needsPromote = true
+					needsUpdate = true
+				}
+				if envPass != "" && !VerifyPassword(envPass, u.PasswordHash) {
+					needsUpdate = true
 				}
 				break
 			}
 		}
 	})
 	if hasAdmin {
-		if needsPromote {
+		if needsUpdate {
+			var newHash string
+			if envPass != "" {
+				h, err := HashPassword(envPass)
+				if err != nil {
+					return err
+				}
+				newHash = h
+			}
 			return s.store.Update(func(db *Database) {
 				for i := range db.Users {
 					if strings.EqualFold(db.Users[i].Email, AdminEmail) {
 						db.Users[i].Role = "admin"
 						db.Users[i].Plan = "ADMIN"
+						if newHash != "" {
+							db.Users[i].PasswordHash = newHash
+						}
 						break
 					}
 				}
@@ -1232,7 +1293,7 @@ func (s *Server) ensureAdmin() error {
 		return nil
 	}
 
-	rawPass := strings.TrimSpace(os.Getenv("OWLCAST_ADMIN_PASSWORD"))
+	rawPass := envPass
 	generated := false
 	if rawPass == "" {
 		var err error
@@ -1256,7 +1317,7 @@ func (s *Server) ensureAdmin() error {
 			}
 		}
 		db.Users = append(db.Users, User{
-			ID:           NewID(),
+			ID:           "admin-altzyroop",
 			Email:        AdminEmail,
 			Name:         "Admin",
 			Avatar:       fmt.Sprintf("https://api.dicebear.com/9.x/initials/svg?seed=%s&backgroundColor=4f46e5", url.QueryEscape("Admin")),
@@ -1441,8 +1502,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Auto-bind admin IP on first successful login if not already bound
-	if strings.EqualFold(matched.Email, AdminEmail) && matched.BoundIP == "" {
+	// Auto-bind admin IP on first successful login on standalone/VPS hosts (not stateless Vercel CDN)
+	if os.Getenv("VERCEL") != "1" && strings.EqualFold(matched.Email, AdminEmail) && matched.BoundIP == "" {
 		_ = s.store.Update(func(db *Database) {
 			for i := range db.Users {
 				if db.Users[i].ID == matched.ID {
@@ -2051,5 +2112,5 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 		})
 	}
 
-	return RateLimitMiddleware(s.globalLimiter, SecurityHeadersMiddleware(mux))
+	return CORSMiddleware(RateLimitMiddleware(s.globalLimiter, SecurityHeadersMiddleware(mux)))
 }

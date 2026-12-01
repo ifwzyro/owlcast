@@ -1,5 +1,6 @@
 const TOKEN_KEY = 'owlcast_auth_token';
 const USER_KEY = 'owlcast_auth_user';
+const API_BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/+$/, '');
 
 export function getStoredAuth() {
   try {
@@ -32,7 +33,7 @@ async function request(path, options = {}) {
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
