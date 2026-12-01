@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -27,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	_ "github.com/lib/pq"
 )
 
 // --- api\index.go ---
@@ -65,8 +68,8 @@ func NewCryptoManager(dataDir string) (*CryptoManager, error) {
 		}
 	}
 
-	if os.Getenv("VERCEL") == "1" {
-		seed := "owlcast-vercel:" + getAdminEnvPassword() + ":" + os.Getenv("VERCEL_PROJECT_PRODUCTION_URL")
+	if os.Getenv("VERCEL") == "1" || strings.TrimSpace(os.Getenv("DATABASE_URL")) != "" {
+		seed := "owlcast-key:" + getAdminEnvPassword() + ":" + os.Getenv("DATABASE_URL") + ":" + os.Getenv("VERCEL_PROJECT_PRODUCTION_URL")
 		sum := sha256.Sum256([]byte(seed))
 		return &CryptoManager{key: sum[:]}, nil
 	}
@@ -393,6 +396,7 @@ type Database struct {
 type Store struct {
 	mu     sync.RWMutex
 	dbPath string
+	pg     *sql.DB
 }
 
 func DefaultDataDir() string {
@@ -403,6 +407,42 @@ func DefaultDataDir() string {
 }
 
 func NewStore(dataDir string) (*Store, error) {
+	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
+		pg, err := sql.Open("postgres", dsn)
+		if err != nil {
+			return nil, fmt.Errorf("neon open failed: %w", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := pg.PingContext(ctx); err != nil {
+			return nil, fmt.Errorf("neon ping failed: %w", err)
+		}
+		if _, err := pg.ExecContext(ctx, `
+			CREATE TABLE IF NOT EXISTS owlcast_state (
+				id TEXT PRIMARY KEY,
+				data JSONB NOT NULL,
+				updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+			)
+		`); err != nil {
+			return nil, fmt.Errorf("neon schema failed: %w", err)
+		}
+		empty := Database{
+			Users:     []User{},
+			Accounts:  []DiscordAccount{},
+			Campaigns: []Campaign{},
+			Logs:      []ActivityLog{},
+		}
+		raw, _ := json.Marshal(empty)
+		if _, err := pg.ExecContext(ctx, `
+			INSERT INTO owlcast_state (id, data) VALUES ('main', $1::jsonb)
+			ON CONFLICT (id) DO NOTHING
+		`, string(raw)); err != nil {
+			return nil, fmt.Errorf("neon seed failed: %w", err)
+		}
+		log.Printf("Owlcast connected to Neon PostgreSQL")
+		return &Store{pg: pg}, nil
+	}
+
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return nil, err
 	}
@@ -423,6 +463,20 @@ func NewStore(dataDir string) (*Store, error) {
 }
 
 func (s *Store) readLocked() Database {
+	if s.pg != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		var raw []byte
+		if err := s.pg.QueryRowContext(ctx, `SELECT data FROM owlcast_state WHERE id = 'main'`).Scan(&raw); err != nil {
+			return Database{}
+		}
+		var db Database
+		if err := json.Unmarshal(raw, &db); err != nil {
+			return Database{}
+		}
+		return db
+	}
+
 	raw, err := os.ReadFile(s.dbPath)
 	if err != nil {
 		return Database{}
@@ -435,6 +489,21 @@ func (s *Store) readLocked() Database {
 }
 
 func (s *Store) writeLocked(db Database) error {
+	if s.pg != nil {
+		raw, err := json.Marshal(db)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_, err = s.pg.ExecContext(ctx, `
+			INSERT INTO owlcast_state (id, data, updated_at)
+			VALUES ('main', $1::jsonb, NOW())
+			ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+		`, string(raw))
+		return err
+	}
+
 	raw, err := json.MarshalIndent(db, "", "  ")
 	if err != nil {
 		return err

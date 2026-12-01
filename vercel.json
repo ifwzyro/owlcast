@@ -6,7 +6,7 @@
   "rewrites": [
     {
       "source": "/api/(.*)",
-      "destination": "/api/index.go"
+      "destination": "http://fi4.bot-hosting.cloud:26212/api/$1"
     },
     {
       "source": "/(.*)",
