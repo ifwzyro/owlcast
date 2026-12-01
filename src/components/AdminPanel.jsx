@@ -56,8 +56,9 @@ export function AdminPanel() {
   // Ticket reply / grant state
   const [activeTicketId, setActiveTicketId] = useState(null);
   const [replyText, setReplyText] = useState('');
-  const [grantDays, setGrantDays] = useState('7');
+  const [grantDays, setGrantDays] = useState('14');
   const [grantLimit, setGrantLimit] = useState('0');
+  const [grantPlan, setGrantPlan] = useState('INVITED');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -169,6 +170,17 @@ export function AdminPanel() {
     }
   }
 
+  async function handleSetPlan(u, nextPlan) {
+    setError('');
+    try {
+      await api.adminUpdateUser(u.id, { action: 'set_plan', plan: nextPlan });
+      loadAll();
+      showToast(`${u.email} plan set to ${nextPlan}`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function handleToggleRevoke(u) {
     setError('');
     try {
@@ -213,6 +225,7 @@ export function AdminPanel() {
         action: 'grant_access',
         durationDays: days,
         dailyLimit: lim,
+        plan: grantPlan,
         reply: replyText,
       });
       setIssuedCreds({
@@ -604,11 +617,24 @@ export function AdminPanel() {
                             <select
                               className="select"
                               style={{ width: 'auto', padding: '6px 10px', fontSize: 12.5 }}
+                              value={grantPlan}
+                              onChange={(e) => {
+                                setGrantPlan(e.target.value);
+                                if (e.target.value === 'PREMIUM') setGrantDays('14');
+                              }}
+                            >
+                              <option value="INVITED">Standard</option>
+                              <option value="PREMIUM">Premium ($4.99/2w)</option>
+                            </select>
+                            <select
+                              className="select"
+                              style={{ width: 'auto', padding: '6px 10px', fontSize: 12.5 }}
                               value={grantDays}
                               onChange={(e) => setGrantDays(e.target.value)}
                             >
                               <option value="1">1 Day</option>
                               <option value="7">7 Days</option>
+                              <option value="14">14 Days (2w)</option>
                               <option value="30">30 Days</option>
                               <option value="0">Lifetime</option>
                             </select>
@@ -810,8 +836,10 @@ export function AdminPanel() {
                           <span className="mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                             {u.email}
                           </span>
-                          <span className={`status-dot ${isAdmin ? 'status-active' : 'status-idle'}`}>
-                            {isAdmin ? 'ADMIN' : 'INVITED'}
+                          <span
+                            className={`status-dot ${isAdmin ? 'status-active' : u.plan === 'PREMIUM' ? 'status-paused' : 'status-idle'}`}
+                          >
+                            {isAdmin ? 'ADMIN' : u.plan === 'PREMIUM' ? '✨ PREMIUM' : 'INVITED'}
                           </span>
                           {u.revoked && <span className="status-dot status-error">Revoked</span>}
                           {!isAdmin && (
@@ -870,6 +898,15 @@ export function AdminPanel() {
                             >
                               <SlidersHorizontal size={12} />
                               Limit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() =>
+                                handleSetPlan(u, u.plan === 'PREMIUM' ? 'INVITED' : 'PREMIUM')
+                              }
+                            >
+                              {u.plan === 'PREMIUM' ? 'Set Standard' : '✨ Premium'}
                             </button>
                             <button
                               type="button"

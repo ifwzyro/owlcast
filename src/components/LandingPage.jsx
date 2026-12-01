@@ -17,12 +17,20 @@ import { TicketModal } from './TicketModal.jsx';
 export function LandingPage({ onNavigate, isAuthenticated }) {
   const [previewSent, setPreviewSent] = useState(142);
   const [showTicket, setShowTicket] = useState(false);
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [dmStep, setDmStep] = useState(2); // 0 = incoming, 1 = typing, 2 = replied
 
   useEffect(() => {
     const id = setInterval(() => {
       setPreviewSent((n) => n + 1);
     }, 3500);
-    return () => clearInterval(id);
+    const dmTimer = setInterval(() => {
+      setDmStep((s) => (s + 1) % 3);
+    }, 2600);
+    return () => {
+      clearInterval(id);
+      clearInterval(dmTimer);
+    };
   }, []);
 
   return (
@@ -378,6 +386,110 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
             </div>
           </div>
         </section>
+
+        {/* Premium DM Auto-Responder Live Preview */}
+        <section
+          className="card anim-fade-up"
+          style={{
+            borderColor: 'rgba(245, 158, 11, 0.35)',
+            background: 'linear-gradient(165deg, rgba(245, 158, 11, 0.06) 0%, rgba(17, 17, 20, 1) 55%)',
+          }}
+        >
+          <div className="pill-tag" style={{ marginBottom: 10, color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.12)' }}>
+            ✨ Premium Feature · Only $4.99 / 2 Weeks (~35¢/day)
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gap: 20,
+              alignItems: 'center',
+            }}
+          >
+            <div>
+              <h2 className="card-title" style={{ fontSize: 22, marginBottom: 8 }}>
+                Discord DM Auto-Responder
+              </h2>
+              <p className="card-subtitle" style={{ marginBottom: 14 }}>
+                Separate from your campaigns—enable DM Auto-Responder per Discord account. Whenever
+                someone sends you a Direct Message, Owlcast waits a natural delay, shows typing,
+                and sends your custom reply with a per-user cooldown so it never loops.
+              </p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                <span className="stat-chip">💬 DM-Only Replies</span>
+                <span className="stat-chip">⏱️ Per-User Cooldown</span>
+                <span className="stat-chip">✍️ Custom Message</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setTicketSubject('Buying Premium ($4.99 / 2 weeks)');
+                  setShowTicket(true);
+                }}
+              >
+                Buy Premium — Only $4.99 / 2 weeks
+                <ArrowRight size={14} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                background: '#0d0d12',
+                border: '1px solid #24242f',
+                borderRadius: 12,
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+                minHeight: 168,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-muted)' }}>
+                <span className="mono">Direct Message · @buyer_01</span>
+                <span className="status-dot status-active">
+                  <span className="live-dot" /> Live Preview
+                </span>
+              </div>
+
+              <div
+                style={{
+                  alignSelf: 'flex-start',
+                  background: '#171720',
+                  border: '1px solid #272733',
+                  borderRadius: '10px 10px 10px 2px',
+                  padding: '8px 12px',
+                  fontSize: 13,
+                }}
+              >
+                <strong style={{ color: '#93c5fd', fontSize: 11.5 }}>@buyer_01</strong>
+                <div>hey, still available? price?</div>
+              </div>
+
+              {dmStep === 1 && (
+                <div style={{ alignSelf: 'flex-end', fontSize: 12, color: '#a1a1aa', fontStyle: 'italic' }}>
+                  Alex is typing…
+                </div>
+              )}
+
+              {dmStep === 2 && (
+                <div
+                  style={{
+                    alignSelf: 'flex-end',
+                    background: 'rgba(59, 130, 246, 0.16)',
+                    border: '1px solid rgba(59, 130, 246, 0.35)',
+                    borderRadius: '10px 10px 2px 10px',
+                    padding: '8px 12px',
+                    fontSize: 13,
+                  }}
+                >
+                  <strong style={{ color: '#fbbf24', fontSize: 11.5 }}>You (Auto-Reply)</strong>
+                  <div>check my bio / dm @main</div>
+                </div>
+              )}
+            </div>
+          </div>
+        </section>
       </main>
 
       <footer className="footer">
@@ -413,7 +525,15 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
         </div>
         © {new Date().getFullYear()} Owlcast. All rights reserved.
       </footer>
-      {showTicket && <TicketModal onClose={() => setShowTicket(false)} />}
+      {showTicket && (
+        <TicketModal
+          defaultSubject={ticketSubject}
+          onClose={() => {
+            setShowTicket(false);
+            setTicketSubject('');
+          }}
+        />
+      )}
     </div>
   );
 }

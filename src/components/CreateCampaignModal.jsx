@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import { X, ChevronDown, Plus, Trash2, HelpCircle } from 'lucide-react';
 import { api } from '../api.js';
 
-export function CreateCampaignModal({ accounts, initialCampaign = null, onClose, onCreated }) {
+export function CreateCampaignModal({
+  accounts,
+  initialCampaign = null,
+  onClose,
+  onCreated,
+}) {
   const isEdit = Boolean(initialCampaign);
 
   const [name, setName] = useState(initialCampaign?.name || '');

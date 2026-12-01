@@ -69,6 +69,8 @@ export const api = {
   addAccount: (token) =>
     request('/api/accounts', { method: 'POST', body: JSON.stringify({ token }) }),
   verifyAccount: (id) => request(`/api/accounts/${id}/verify`, { method: 'POST' }),
+  updateAccountAutoReply: (id, payload) =>
+    request(`/api/accounts/${id}/auto-reply`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteAccount: (id) => request(`/api/accounts/${id}`, { method: 'DELETE' }),
   getCampaigns: () => request('/api/campaigns'),
   createCampaign: (payload) =>

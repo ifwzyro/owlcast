@@ -22,8 +22,10 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <OwlWizardLogo size={34} />
           <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#fff' }}>Owlcast Bench</div>
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Invite-Only Access</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: '#fff' }}>Owlcast Premium</div>
+            <div style={{ fontSize: 11.5, color: '#fbbf24', fontWeight: 600 }}>
+              Only $4.99 / 2 weeks (~35¢/day)
+            </div>
           </div>
         </div>
         <span className="status-dot status-active">
@@ -59,7 +61,7 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13, color: '#e4e4e7' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Check size={14} color="#818cf8" /> Unlimited &amp; custom daily limits
+          <Check size={14} color="#fbbf24" /> DM-only Auto-Responder (custom reply)
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Check size={14} color="#818cf8" /> Up to 10 rotating message variations
@@ -76,7 +78,7 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
           style={{ flex: 1, padding: '10px 14px' }}
           onClick={onAskAccess}
         >
-          Ask Access
+          Buy / Ask Access
           <ArrowRight size={15} />
         </button>
         <button

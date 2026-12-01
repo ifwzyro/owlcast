@@ -317,41 +317,54 @@ func (u User) Public() PublicUser {
 }
 
 type DiscordAccount struct {
-	ID             string `json:"id"`
-	UserID         string `json:"userId"`
-	DiscordID      string `json:"discordId"`
-	Username       string `json:"username"`
-	GlobalName     string `json:"globalName"`
-	AvatarURL      string `json:"avatarUrl"`
-	EncryptedToken string `json:"encryptedToken"`
-	TokenPreview   string `json:"tokenPreview"`
-	Status         string `json:"status"`
-	AddedAt        string `json:"addedAt"`
+	ID                   string `json:"id"`
+	UserID               string `json:"userId"`
+	DiscordID            string `json:"discordId"`
+	Username             string `json:"username"`
+	GlobalName           string `json:"globalName"`
+	AvatarURL            string `json:"avatarUrl"`
+	EncryptedToken       string `json:"encryptedToken"`
+	TokenPreview         string `json:"tokenPreview"`
+	Status               string `json:"status"`
+	AutoReplyEnabled     bool   `json:"autoReplyEnabled"`
+	AutoReplyMessage     string `json:"autoReplyMessage,omitempty"`
+	AutoReplyCooldownMin int    `json:"autoReplyCooldownMin,omitempty"`
+	AddedAt              string `json:"addedAt"`
 }
 
 type PublicDiscordAccount struct {
-	ID         string `json:"id"`
-	UserID     string `json:"userId"`
-	DiscordID  string `json:"discordId"`
-	Username   string `json:"username"`
-	GlobalName string `json:"globalName"`
-	AvatarURL  string `json:"avatarUrl"`
-	Token      string `json:"token"`
-	Status     string `json:"status"`
-	AddedAt    string `json:"addedAt"`
+	ID                   string `json:"id"`
+	UserID               string `json:"userId"`
+	DiscordID            string `json:"discordId"`
+	Username             string `json:"username"`
+	GlobalName           string `json:"globalName"`
+	AvatarURL            string `json:"avatarUrl"`
+	Token                string `json:"token"`
+	Status               string `json:"status"`
+	AutoReplyEnabled     bool   `json:"autoReplyEnabled"`
+	AutoReplyMessage     string `json:"autoReplyMessage,omitempty"`
+	AutoReplyCooldownMin int    `json:"autoReplyCooldownMin,omitempty"`
+	AddedAt              string `json:"addedAt"`
 }
 
 func (a DiscordAccount) Public() PublicDiscordAccount {
+	cd := a.AutoReplyCooldownMin
+	if cd < 5 {
+		cd = 60
+	}
 	return PublicDiscordAccount{
-		ID:         a.ID,
-		UserID:     a.UserID,
-		DiscordID:  a.DiscordID,
-		Username:   a.Username,
-		GlobalName: a.GlobalName,
-		AvatarURL:  a.AvatarURL,
-		Token:      a.TokenPreview,
-		Status:     a.Status,
-		AddedAt:    a.AddedAt,
+		ID:                   a.ID,
+		UserID:               a.UserID,
+		DiscordID:            a.DiscordID,
+		Username:             a.Username,
+		GlobalName:           a.GlobalName,
+		AvatarURL:            a.AvatarURL,
+		Token:                a.TokenPreview,
+		Status:               a.Status,
+		AutoReplyEnabled:     a.AutoReplyEnabled,
+		AutoReplyMessage:     a.AutoReplyMessage,
+		AutoReplyCooldownMin: cd,
+		AddedAt:              a.AddedAt,
 	}
 }
 
@@ -371,9 +384,12 @@ type Campaign struct {
 	DailyWindowEnabled bool     `json:"dailyWindowEnabled"`
 	WindowStart        string   `json:"windowStart"`
 	WindowEnd          string   `json:"windowEnd"`
-	TargetChannels     []string `json:"targetChannels"`
-	DMWebhookURL       string   `json:"dmWebhookUrl,omitempty"`
-	Status             string   `json:"status"`
+	TargetChannels       []string `json:"targetChannels"`
+	DMWebhookURL         string   `json:"dmWebhookUrl,omitempty"`
+	AutoReplyEnabled     bool     `json:"autoReplyEnabled,omitempty"`
+	AutoReplyMessage     string   `json:"autoReplyMessage,omitempty"`
+	AutoReplyCooldownMin int      `json:"autoReplyCooldownMin,omitempty"`
+	Status               string   `json:"status"`
 	SentCount          int      `json:"sentCount"`
 	FailedCount        int      `json:"failedCount"`
 	ConsecutiveErrors  int      `json:"consecutiveErrors,omitempty"`
@@ -692,10 +708,12 @@ type SenderEngine struct {
 	active      map[string]bool
 	gatesMu     sync.Mutex
 	gates       map[string]*AccountGate
-	dmMu        sync.Mutex
-	dmListeners map[string]context.CancelFunc
-	ctxMu       sync.RWMutex
-	bgCtx       context.Context
+	dmMu          sync.Mutex
+	dmListeners   map[string]context.CancelFunc
+	autoReplyMu   sync.Mutex
+	autoReplyLast map[string]time.Time
+	ctxMu         sync.RWMutex
+	bgCtx         context.Context
 }
 
 func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
@@ -705,9 +723,10 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
-		active:      make(map[string]bool),
-		gates:       make(map[string]*AccountGate),
-		dmListeners: make(map[string]context.CancelFunc),
+		active:        make(map[string]bool),
+		gates:         make(map[string]*AccountGate),
+		dmListeners:   make(map[string]context.CancelFunc),
+		autoReplyLast: make(map[string]time.Time),
 	}
 }
 
@@ -1030,12 +1049,56 @@ func (e *SenderEngine) getWebhooksForAccount(accountID string) []string {
 	return hooks
 }
 
+func isPremiumUser(u User) bool {
+	return u.Role == "admin" || strings.EqualFold(u.Email, AdminEmail) || strings.EqualFold(u.Plan, "PREMIUM") || strings.EqualFold(u.Plan, "ADMIN")
+}
+
+func (e *SenderEngine) getAutoReplyForAccount(accountID string) (string, int, bool) {
+	var msg string
+	var cooldownMin int
+	var enabled bool
+	e.store.Read(func(db Database) {
+		var acc *DiscordAccount
+		for i := range db.Accounts {
+			if db.Accounts[i].ID == accountID {
+				a := db.Accounts[i]
+				acc = &a
+				break
+			}
+		}
+		if acc == nil || !acc.AutoReplyEnabled || strings.TrimSpace(acc.AutoReplyMessage) == "" {
+			return
+		}
+		for _, u := range db.Users {
+			if u.ID == acc.UserID && isPremiumUser(u) && !u.Revoked {
+				msg = strings.TrimSpace(acc.AutoReplyMessage)
+				cooldownMin = acc.AutoReplyCooldownMin
+				if cooldownMin < 5 {
+					cooldownMin = 60
+				}
+				enabled = true
+				return
+			}
+		}
+	})
+	return msg, cooldownMin, enabled
+}
+
 func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
 	needed := make(map[string]DiscordAccount)
 	e.store.Read(func(db Database) {
+		userMap := make(map[string]User, len(db.Users))
+		for _, u := range db.Users {
+			userMap[u.ID] = u
+		}
 		accMap := make(map[string]DiscordAccount, len(db.Accounts))
 		for _, a := range db.Accounts {
 			accMap[a.ID] = a
+			if a.AutoReplyEnabled && strings.TrimSpace(a.AutoReplyMessage) != "" {
+				if owner, ok := userMap[a.UserID]; ok && isPremiumUser(owner) && !owner.Revoked {
+					needed[a.ID] = a
+				}
+			}
 		}
 		for _, c := range db.Campaigns {
 			if c.Status == "running" && strings.TrimSpace(c.DMWebhookURL) != "" {
@@ -1253,6 +1316,7 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 					Author    struct {
 						ID       string `json:"id"`
 						Username string `json:"username"`
+						Bot      bool   `json:"bot"`
 					} `json:"author"`
 					Mentions []struct {
 						ID string `json:"id"`
@@ -1261,7 +1325,7 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 				if json.Unmarshal(pkt.D, &msg) != nil {
 					continue
 				}
-				if msg.Author.ID == "" || msg.Author.ID == selfID {
+				if msg.Author.ID == "" || msg.Author.ID == selfID || msg.Author.Bot {
 					continue
 				}
 
@@ -1280,40 +1344,95 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 				}
 
 				hooks := e.getWebhooksForAccount(accountID)
-				if len(hooks) == 0 {
-					continue
-				}
-
-				cleanBody := strings.ReplaceAll(msg.Content, "```", "'''")
-				if strings.TrimSpace(cleanBody) == "" {
-					cleanBody = "[Attachment / Embed]"
-				}
-				if len(cleanBody) > 1200 {
-					cleanBody = cleanBody[:1200] + "…"
-				}
-				unixNow := time.Now().Unix()
-
-				var formatted string
-				if isDM {
-					formatted = fmt.Sprintf(
-						"# `📩` **New DM**\n> **Server:** `Direct Message`\n> **Channel:** <#%s>\n> **Author:** <@%s> (`%s` · `%s`)\n> **Message:**\n```\n%s\n```\n> **Time:** <t:%d:F> (<t:%d:R>)\n> **Jump:** [Click Here](https://discord.com/channels/@me/%s/%s)",
-						msg.ChannelID, msg.Author.ID, msg.Author.Username, msg.Author.ID,
-						cleanBody, unixNow, unixNow, msg.ChannelID, msg.ID,
-					)
-				} else {
-					guildName := guilds[msg.GuildID]
-					if guildName == "" {
-						guildName = msg.GuildID
+				if len(hooks) > 0 {
+					cleanBody := strings.ReplaceAll(msg.Content, "```", "'''")
+					if strings.TrimSpace(cleanBody) == "" {
+						cleanBody = "[Attachment / Embed]"
 					}
-					formatted = fmt.Sprintf(
-						"# `❄️` **You Were Pinged**\n> **Server:** `%s`\n> **Channel:** <#%s>\n> **Author:** <@%s> (`%s` · `%s`)\n> **Message:**\n```\n%s\n```\n> **Time:** <t:%d:F> (<t:%d:R>)\n> **Jump:** [Click Here](https://discord.com/channels/%s/%s/%s)",
-						guildName, msg.ChannelID, msg.Author.ID, msg.Author.Username, msg.Author.ID,
-						cleanBody, unixNow, unixNow, msg.GuildID, msg.ChannelID, msg.ID,
-					)
+					if len(cleanBody) > 1200 {
+						cleanBody = cleanBody[:1200] + "…"
+					}
+					unixNow := time.Now().Unix()
+
+					var formatted string
+					if isDM {
+						formatted = fmt.Sprintf(
+							"# `📩` **New DM**\n> **Server:** `Direct Message`\n> **Channel:** <#%s>\n> **Author:** <@%s> (`%s` · `%s`)\n> **Message:**\n```\n%s\n```\n> **Time:** <t:%d:F> (<t:%d:R>)\n> **Jump:** [Click Here](https://discord.com/channels/@me/%s/%s)",
+							msg.ChannelID, msg.Author.ID, msg.Author.Username, msg.Author.ID,
+							cleanBody, unixNow, unixNow, msg.ChannelID, msg.ID,
+						)
+					} else {
+						guildName := guilds[msg.GuildID]
+						if guildName == "" {
+							guildName = msg.GuildID
+						}
+						formatted = fmt.Sprintf(
+							"# `❄️` **You Were Pinged**\n> **Server:** `%s`\n> **Channel:** <#%s>\n> **Author:** <@%s> (`%s` · `%s`)\n> **Message:**\n```\n%s\n```\n> **Time:** <t:%d:F> (<t:%d:R>)\n> **Jump:** [Click Here](https://discord.com/channels/%s/%s/%s)",
+							guildName, msg.ChannelID, msg.Author.ID, msg.Author.Username, msg.Author.ID,
+							cleanBody, unixNow, unixNow, msg.GuildID, msg.ChannelID, msg.ID,
+						)
+					}
+
+					for _, hook := range hooks {
+						go e.postWebhookMessage(ctx, hook, formatted)
+					}
 				}
 
-				for _, hook := range hooks {
-					go e.postWebhookMessage(ctx, hook, formatted)
+				// DM-only Auto-Reply (never auto-replies to server pings)
+				if isDM {
+					if replyText, cooldownMin, ok := e.getAutoReplyForAccount(accountID); ok {
+						cooldownKey := accountID + ":" + msg.Author.ID
+						cooldownDur := time.Duration(cooldownMin) * time.Minute
+						e.autoReplyMu.Lock()
+						lastAt, seen := e.autoReplyLast[cooldownKey]
+						shouldReply := !seen || time.Since(lastAt) >= cooldownDur
+						if shouldReply {
+							e.autoReplyLast[cooldownKey] = time.Now()
+						}
+						e.autoReplyMu.Unlock()
+
+						if shouldReply {
+							chID := msg.ChannelID
+							authorName := msg.Author.Username
+							go func() {
+								humanWait := time.Duration(2500+mrand.Intn(3500)) * time.Millisecond
+								select {
+								case <-time.After(humanWait):
+								case <-ctx.Done():
+									return
+								}
+								res := e.sendChannelMessage(ctx, accountID, token, chID, replyText, true)
+								if res.OK {
+									_ = e.store.Update(func(db *Database) {
+										var ownerID string
+										for _, a := range db.Accounts {
+											if a.ID == accountID {
+												ownerID = a.UserID
+												break
+											}
+										}
+										if ownerID == "" {
+											return
+										}
+										db.Logs = append([]ActivityLog{{
+											ID:              NewID(),
+											UserID:          ownerID,
+											CampaignID:      accountID,
+											CampaignName:    "DM Auto-Responder",
+											ChannelID:       chID,
+											AccountUsername: authorName,
+											Status:          "sent",
+											Detail:          fmt.Sprintf("Auto-replied DM from @%s", authorName),
+											Timestamp:       time.Now().UTC().Format(time.RFC3339Nano),
+										}}, db.Logs...)
+										if len(db.Logs) > 250 {
+											db.Logs = db.Logs[:250]
+										}
+									})
+								}
+							}()
+						}
+					}
 				}
 			}
 		}
@@ -2316,10 +2435,11 @@ func (s *Server) handleAdminUserByID(w http.ResponseWriter, r *http.Request, _ *
 	switch r.Method {
 	case http.MethodPatch:
 		var body struct {
-			Action       string  `json:"action"` // reset_password | toggle_revoke | set_ip | set_duration | set_daily_limit
+			Action       string  `json:"action"` // reset_password | toggle_revoke | set_ip | set_duration | set_daily_limit | set_plan
 			BoundIP      *string `json:"boundIp"`
 			DurationDays int     `json:"durationDays"`
 			DailyLimit   int     `json:"dailyLimit"`
+			Plan         string  `json:"plan"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request")
@@ -2372,6 +2492,12 @@ func (s *Server) handleAdminUserByID(w http.ResponseWriter, r *http.Request, _ *
 					} else {
 						db.Users[i].DailyLimit = body.DailyLimit
 					}
+				case "set_plan":
+					p := strings.ToUpper(strings.TrimSpace(body.Plan))
+					if p != "PREMIUM" {
+						p = "INVITED"
+					}
+					db.Users[i].Plan = p
 				default:
 					errMsg = "Unknown action."
 					return
@@ -2496,6 +2622,53 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, user *Us
 
 func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user *User) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/accounts/")
+	if strings.HasSuffix(path, "/auto-reply") && r.Method == http.MethodPut {
+		id := strings.TrimSuffix(path, "/auto-reply")
+		var body struct {
+			Enabled     bool   `json:"enabled"`
+			Message     string `json:"message"`
+			CooldownMin int    `json:"cooldownMin"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		if body.Enabled {
+			if !isPremiumUser(*user) {
+				writeError(w, http.StatusForbidden, "DM Auto-Responder is a Premium feature ($4.99 / 2 weeks). Open a ticket to upgrade.")
+				return
+			}
+			if strings.TrimSpace(body.Message) == "" {
+				writeError(w, http.StatusBadRequest, "Auto-reply message cannot be empty.")
+				return
+			}
+		}
+		cd := body.CooldownMin
+		if cd < 5 {
+			cd = 60
+		}
+		var updated *PublicDiscordAccount
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Accounts {
+				if db.Accounts[i].ID == id && db.Accounts[i].UserID == user.ID {
+					db.Accounts[i].AutoReplyEnabled = body.Enabled
+					db.Accounts[i].AutoReplyMessage = strings.TrimSpace(body.Message)
+					db.Accounts[i].AutoReplyCooldownMin = cd
+					pub := db.Accounts[i].Public()
+					updated = &pub
+					break
+				}
+			}
+		})
+		if updated == nil {
+			writeError(w, http.StatusNotFound, "Account not found.")
+			return
+		}
+		s.engine.syncDMListeners(s.engine.Context())
+		writeJSON(w, http.StatusOK, map[string]any{"account": updated})
+		return
+	}
+
 	if strings.HasSuffix(path, "/verify") && r.Method == http.MethodPost {
 		id := strings.TrimSuffix(path, "/verify")
 		var target *DiscordAccount
@@ -2629,9 +2802,12 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 			DailyWindowEnabled bool     `json:"dailyWindowEnabled"`
 			WindowStart        string   `json:"windowStart"`
 			WindowEnd          string   `json:"windowEnd"`
-			TargetChannels     []string `json:"targetChannels"`
-			DMWebhookURL       string   `json:"dmWebhookUrl"`
-			StartImmediately   bool     `json:"startImmediately"`
+			TargetChannels       []string `json:"targetChannels"`
+			DMWebhookURL         string   `json:"dmWebhookUrl"`
+			AutoReplyEnabled     bool     `json:"autoReplyEnabled"`
+			AutoReplyMessage     string   `json:"autoReplyMessage"`
+			AutoReplyCooldownMin int      `json:"autoReplyCooldownMin"`
+			StartImmediately     bool     `json:"startImmediately"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request body")
@@ -2663,6 +2839,20 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 		if !isValidDiscordWebhook(body.DMWebhookURL) {
 			writeError(w, http.StatusBadRequest, "DM Logging webhook must be a valid Discord webhook URL.")
 			return
+		}
+		if body.AutoReplyEnabled {
+			if !isPremiumUser(*user) {
+				writeError(w, http.StatusForbidden, "Auto-Responder is a Premium feature ($4.99 / 2 weeks). Open a ticket to upgrade.")
+				return
+			}
+			if strings.TrimSpace(body.AutoReplyMessage) == "" {
+				writeError(w, http.StatusBadRequest, "Auto-Responder message is required when enabled.")
+				return
+			}
+		}
+		cooldownMin := body.AutoReplyCooldownMin
+		if cooldownMin < 5 {
+			cooldownMin = 60
 		}
 
 		accountExists := false
@@ -2716,9 +2906,12 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 			DailyWindowEnabled: body.DailyWindowEnabled,
 			WindowStart:        body.WindowStart,
 			WindowEnd:          body.WindowEnd,
-			TargetChannels:     cleanChannels,
-			DMWebhookURL:       strings.TrimSpace(body.DMWebhookURL),
-			Status:             status,
+			TargetChannels:       cleanChannels,
+			DMWebhookURL:         strings.TrimSpace(body.DMWebhookURL),
+			AutoReplyEnabled:     body.AutoReplyEnabled,
+			AutoReplyMessage:     strings.TrimSpace(body.AutoReplyMessage),
+			AutoReplyCooldownMin: cooldownMin,
+			Status:               status,
 			NextRunAt:          nextRun,
 			CreatedAt:          time.Now().UTC().Format(time.RFC3339),
 		}
@@ -2775,8 +2968,11 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			DailyWindowEnabled bool     `json:"dailyWindowEnabled"`
 			WindowStart        string   `json:"windowStart"`
 			WindowEnd          string   `json:"windowEnd"`
-			TargetChannels     []string `json:"targetChannels"`
-			DMWebhookURL       string   `json:"dmWebhookUrl"`
+			TargetChannels       []string `json:"targetChannels"`
+			DMWebhookURL         string   `json:"dmWebhookUrl"`
+			AutoReplyEnabled     bool     `json:"autoReplyEnabled"`
+			AutoReplyMessage     string   `json:"autoReplyMessage"`
+			AutoReplyCooldownMin int      `json:"autoReplyCooldownMin"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request body")
@@ -2796,6 +2992,20 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 		if !isValidDiscordWebhook(body.DMWebhookURL) {
 			writeError(w, http.StatusBadRequest, "DM Logging webhook must be a valid Discord webhook URL.")
 			return
+		}
+		if body.AutoReplyEnabled {
+			if !isPremiumUser(*user) {
+				writeError(w, http.StatusForbidden, "Auto-Responder is a Premium feature ($4.99 / 2 weeks). Open a ticket to upgrade.")
+				return
+			}
+			if strings.TrimSpace(body.AutoReplyMessage) == "" {
+				writeError(w, http.StatusBadRequest, "Auto-Responder message is required when enabled.")
+				return
+			}
+		}
+		cooldownMin := body.AutoReplyCooldownMin
+		if cooldownMin < 5 {
+			cooldownMin = 60
 		}
 		delayVal := body.DelayValue
 		if delayVal < 1 {
@@ -2828,6 +3038,9 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 					db.Campaigns[i].WindowEnd = body.WindowEnd
 					db.Campaigns[i].TargetChannels = cleanChannels
 					db.Campaigns[i].DMWebhookURL = strings.TrimSpace(body.DMWebhookURL)
+					db.Campaigns[i].AutoReplyEnabled = body.AutoReplyEnabled
+					db.Campaigns[i].AutoReplyMessage = strings.TrimSpace(body.AutoReplyMessage)
+					db.Campaigns[i].AutoReplyCooldownMin = cooldownMin
 					cCopy := db.Campaigns[i]
 					updated = &cCopy
 					break
@@ -3069,6 +3282,7 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 			Reply        string `json:"reply"`
 			DurationDays int    `json:"durationDays"`
 			DailyLimit   int    `json:"dailyLimit"`
+			Plan         string `json:"plan"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request")
@@ -3135,6 +3349,10 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					dailyLimit = 0
 				}
 
+				plan := strings.ToUpper(strings.TrimSpace(body.Plan))
+				if plan != "PREMIUM" {
+					plan = "INVITED"
+				}
 				existingIdx := -1
 				for i := range db.Users {
 					if strings.EqualFold(db.Users[i].Email, email) {
@@ -3147,6 +3365,7 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					db.Users[existingIdx].Revoked = false
 					db.Users[existingIdx].ExpiresAt = expiresAt
 					db.Users[existingIdx].DailyLimit = dailyLimit
+					db.Users[existingIdx].Plan = plan
 					pub := db.Users[existingIdx].Public()
 					invitedUser = &pub
 				} else {
@@ -3165,7 +3384,7 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 						DailyLimit:   dailyLimit,
 						InvitedBy:    admin.Email,
 						Provider:     "invite",
-						Plan:         "INVITED",
+						Plan:         plan,
 						Language:     "en",
 						CreatedAt:    nowStr,
 					}

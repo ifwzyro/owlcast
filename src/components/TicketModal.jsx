@@ -2,12 +2,17 @@ import React, { useState } from 'react';
 import { X, Send, Search, Copy, Check, Ticket } from 'lucide-react';
 import { api } from '../api.js';
 
-export function TicketModal({ defaultEmail = '', defaultCategory = 'access', onClose }) {
+export function TicketModal({
+  defaultEmail = '',
+  defaultCategory = 'access',
+  defaultSubject = '',
+  onClose,
+}) {
   const [tab, setTab] = useState('new'); // 'new' | 'status'
   const [category, setCategory] = useState(defaultCategory);
   const [email, setEmail] = useState(defaultEmail);
   const [subject, setSubject] = useState(
-    defaultCategory === 'access' ? 'Requesting Owlcast Access' : ''
+    defaultSubject || (defaultCategory === 'access' ? 'Requesting Owlcast Access' : '')
   );
   const [message, setMessage] = useState('');
   const [agreed, setAgreed] = useState(false);

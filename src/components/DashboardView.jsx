@@ -20,6 +20,8 @@ import {
   Zap,
   ChevronDown,
   ChevronUp,
+  MessageCircle,
+  Lock,
 } from 'lucide-react';
 import { api, clearStoredAuth, setStoredAuth, getStoredAuth } from '../api.js';
 import { LANGUAGES, t } from '../i18n.js';
@@ -88,12 +90,21 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [editingCampaign, setEditingCampaign] = useState(null);
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
   const [showSupportTicket, setShowSupportTicket] = useState(false);
+  const [ticketSubject, setTicketSubject] = useState('');
+  const [ticketCategory, setTicketCategory] = useState('support');
   const [showTutorial, setShowTutorial] = useState(
     () => localStorage.getItem('owlcast_hide_tutorial') !== '1'
   );
   const [openTip, setOpenTip] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState('');
+
+  // Standalone DM Auto-Responder state
+  const [arAccountId, setArAccountId] = useState('');
+  const [arEnabled, setArEnabled] = useState(false);
+  const [arMessage, setArMessage] = useState('');
+  const [arCooldown, setArCooldown] = useState(60);
+  const [arSaving, setArSaving] = useState(false);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -103,12 +114,23 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const loadAll = useCallback(async () => {
     try {
       const res = await api.getDashboard();
-      setAccounts(res.accounts || []);
+      const accs = res.accounts || [];
+      setAccounts(accs);
       setCampaigns(res.campaigns || []);
       setTotalSent(res.totalSent || 0);
       setDailySent(res.dailySent || 0);
       setDailyLimit(res.dailyLimit || 0);
       setLogs(res.logs || []);
+      setArAccountId((cur) => {
+        if (cur && accs.some((a) => a.id === cur)) return cur;
+        if (accs.length > 0) {
+          setArEnabled(Boolean(accs[0].autoReplyEnabled));
+          setArMessage(accs[0].autoReplyMessage || '');
+          setArCooldown(accs[0].autoReplyCooldownMin || 60);
+          return accs[0].id;
+        }
+        return '';
+      });
     } catch (err) {
       if (err.message.includes('Unauthorized')) {
         clearStoredAuth();
@@ -255,11 +277,44 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     }
   }
 
+  function handleSelectArAccount(accId) {
+    setArAccountId(accId);
+    const acc = accounts.find((a) => a.id === accId);
+    if (acc) {
+      setArEnabled(Boolean(acc.autoReplyEnabled));
+      setArMessage(acc.autoReplyMessage || '');
+      setArCooldown(acc.autoReplyCooldownMin || 60);
+    }
+  }
+
+  async function handleSaveAutoReply(e) {
+    e.preventDefault();
+    if (!arAccountId) return;
+    setArSaving(true);
+    try {
+      await api.updateAccountAutoReply(arAccountId, {
+        enabled: arEnabled,
+        message: arMessage,
+        cooldownMin: Math.max(5, Number(arCooldown) || 60),
+      });
+      await loadAll();
+      showToast(arEnabled ? 'DM Auto-Responder saved & active' : 'DM Auto-Responder disabled');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setArSaving(false);
+    }
+  }
+
   function handleSignOut() {
     clearStoredAuth();
     onLogout();
   }
 
+  const isPremium =
+    user.role === 'admin' ||
+    String(user.plan || '').toUpperCase() === 'PREMIUM' ||
+    String(user.plan || '').toUpperCase() === 'ADMIN';
   const hasLimit = dailyLimit > 0;
   const dailyPct = hasLimit ? Math.min(100, Math.round((dailySent / dailyLimit) * 100)) : 100;
   const step1Done = accounts.length > 0;
@@ -322,7 +377,34 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 Tutorial
               </button>
             )}
-            <span className="plan-badge">{user.plan || 'FREE'}</span>
+            {!isPremium && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setTicketCategory('access');
+                  setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
+                  setShowSupportTicket(true);
+                }}
+              >
+                <Sparkles size={13} />
+                Premium ($4.99 / 2w)
+              </button>
+            )}
+            <span
+              className="plan-badge"
+              style={
+                isPremium
+                  ? {
+                      background: 'rgba(245, 158, 11, 0.16)',
+                      color: '#fbbf24',
+                      borderColor: 'rgba(245, 158, 11, 0.4)',
+                    }
+                  : undefined
+              }
+            >
+              {isPremium ? '✨ PREMIUM' : user.plan || 'FREE'}
+            </span>
             <button
               type="button"
               className="user-pill"
@@ -469,21 +551,37 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   }}
                 >
                   {/* Step 1 */}
-                  <div className="account-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                  <div
+                    className="account-item"
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'stretch',
+                      gap: 10,
+                      borderColor: !step1Done ? 'rgba(59, 130, 246, 0.55)' : undefined,
+                      background: !step1Done ? 'rgba(59, 130, 246, 0.06)' : undefined,
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
                         {step1Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
                         1. Connect Discord
                       </span>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        style={{ width: 24, height: 24 }}
-                        onClick={() => setOpenTip(openTip === 1 ? null : 1)}
-                        title="Show mini tutorial"
-                      >
-                        {openTip === 1 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {!step1Done && (
+                          <span className="pill-tag" style={{ marginBottom: 0, fontSize: 10.5 }}>
+                            → Start Here
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 24, height: 24 }}
+                          onClick={() => setOpenTip(openTip === 1 ? null : 1)}
+                          title="Show mini tutorial"
+                        >
+                          {openTip === 1 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        </button>
+                      </div>
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                       Add your Discord token so Owlcast can send messages from your account.
@@ -505,21 +603,37 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   </div>
 
                   {/* Step 2 */}
-                  <div className="account-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                  <div
+                    className="account-item"
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'stretch',
+                      gap: 10,
+                      borderColor: step1Done && !step2Done ? 'rgba(59, 130, 246, 0.55)' : undefined,
+                      background: step1Done && !step2Done ? 'rgba(59, 130, 246, 0.06)' : undefined,
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
                         {step2Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
                         2. Create Campaign
                       </span>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        style={{ width: 24, height: 24 }}
-                        onClick={() => setOpenTip(openTip === 2 ? null : 2)}
-                        title="Show mini tutorial"
-                      >
-                        {openTip === 2 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                      </button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {step1Done && !step2Done && (
+                          <span className="pill-tag" style={{ marginBottom: 0, fontSize: 10.5 }}>
+                            → Next Step
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 24, height: 24 }}
+                          onClick={() => setOpenTip(openTip === 2 ? null : 2)}
+                          title="Show mini tutorial"
+                        >
+                          {openTip === 2 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                        </button>
+                      </div>
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                       Write your message, set a delay, and paste target Channel IDs.
@@ -542,12 +656,26 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   </div>
 
                   {/* Step 3 */}
-                  <div className="account-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                  <div
+                    className="account-item"
+                    style={{
+                      flexDirection: 'column',
+                      alignItems: 'stretch',
+                      gap: 10,
+                      borderColor: step1Done && step2Done && !step3Done ? 'rgba(59, 130, 246, 0.55)' : undefined,
+                      background: step1Done && step2Done && !step3Done ? 'rgba(59, 130, 246, 0.06)' : undefined,
+                    }}
+                  >
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
                         {step3Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
                         3. Test &amp; Track Live
                       </span>
+                      {step1Done && step2Done && !step3Done && (
+                        <span className="pill-tag" style={{ marginBottom: 0, fontSize: 10.5 }}>
+                          → Final Step
+                        </span>
+                      )}
                     </div>
                     <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
                       Click <strong>Run Now</strong> on any campaign to test immediately and watch your sent counter climb.
@@ -710,6 +838,122 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               )}
             </section>
 
+            {/* Standalone DM Auto-Responder (Premium) */}
+            <section className="card anim-fade-up">
+              <div className="card-header">
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <MessageCircle size={18} color="#fbbf24" />
+                    <h2 className="card-title">DM Auto-Responder</h2>
+                    <span
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'rgba(245, 158, 11, 0.16)',
+                        color: '#fbbf24',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                      }}
+                    >
+                      ✨ PREMIUM
+                    </span>
+                  </div>
+                  <p className="card-subtitle">
+                    Automatically reply to incoming Direct Messages after a human delay with a
+                    per-user cooldown (DM only, never replies to server pings).
+                  </p>
+                </div>
+
+                {!isPremium && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setTicketCategory('access');
+                      setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
+                      setShowSupportTicket(true);
+                    }}
+                  >
+                    <Lock size={13} />
+                    Upgrade ($4.99 / 2w)
+                  </button>
+                )}
+              </div>
+
+              {!isPremium ? (
+                <div className="empty-box">
+                  DM Auto-Responder is a Premium feature (<strong>$4.99 / 2 weeks</strong>). Open a
+                  ticket to upgrade your account and unlock custom automatic DM replies.
+                </div>
+              ) : accounts.length === 0 ? (
+                <div className="empty-box">
+                  Connect a Discord account above first to enable DM Auto-Responder.
+                </div>
+              ) : (
+                <form onSubmit={handleSaveAutoReply} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div className="form-row">
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Discord Account</label>
+                      <select
+                        className="select"
+                        value={arAccountId}
+                        onChange={(e) => handleSelectArAccount(e.target.value)}
+                      >
+                        {accounts.map((acc) => (
+                          <option key={acc.id} value={acc.id}>
+                            {acc.globalName || acc.username} (@{acc.username})
+                            {acc.autoReplyEnabled ? ' — Active' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">Per-User Cooldown (minutes, min 5)</label>
+                      <input
+                        type="number"
+                        min={5}
+                        className="input"
+                        value={arCooldown}
+                        onChange={(e) => setArCooldown(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">Custom DM Auto-Reply Message</label>
+                    <textarea
+                      className="textarea"
+                      style={{ minHeight: 72 }}
+                      placeholder="e.g. check my bio / dm @main"
+                      value={arMessage}
+                      onChange={(e) => setArMessage(e.target.value)}
+                      required={arEnabled}
+                    />
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}>
+                      <label className="switch">
+                        <input
+                          type="checkbox"
+                          checked={arEnabled}
+                          onChange={(e) => setArEnabled(e.target.checked)}
+                        />
+                        <span className="slider" />
+                      </label>
+                      <span>{arEnabled ? 'DM Auto-Responder Enabled' : 'DM Auto-Responder Paused'}</span>
+                    </label>
+
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={arSaving}>
+                      {arSaving ? 'Saving…' : 'Save Auto-Responder'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </section>
+
             {/* Owlcast Campaigns */}
             <section className="card anim-fade-up">
               <div className="card-header">
@@ -840,6 +1084,12 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                           {camp.dmWebhookUrl && (
                             <div className="stat-chip" style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}>
                               <span>📩 DM Logging</span>
+                            </div>
+                          )}
+
+                          {camp.autoReplyEnabled && (
+                            <div className="stat-chip" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: '#fbbf24' }}>
+                              <span>✨ Auto-Reply</span>
                             </div>
                           )}
 
@@ -1103,8 +1353,13 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       {showSupportTicket && (
         <TicketModal
           defaultEmail={user.email}
-          defaultCategory="support"
-          onClose={() => setShowSupportTicket(false)}
+          defaultCategory={ticketCategory}
+          defaultSubject={ticketSubject}
+          onClose={() => {
+            setShowSupportTicket(false);
+            setTicketSubject('');
+            setTicketCategory('support');
+          }}
         />
       )}
     </div>
