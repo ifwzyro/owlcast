@@ -1,10 +1,35 @@
 package handler
 
 import (
+	"bytes"
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	mrand "math/rand"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 	"sync"
+	"time"
 )
 
+// --- api\index.go ---
 var (
 	once       sync.Once
 	appHandler http.Handler
@@ -26,4 +51,2005 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	appHandler.ServeHTTP(w, r)
+}
+
+// --- api\crypto.go ---
+type CryptoManager struct {
+	key []byte // 32 bytes for AES-256-GCM and HMAC-SHA256
+}
+
+func NewCryptoManager(dataDir string) (*CryptoManager, error) {
+	if envKey := strings.TrimSpace(os.Getenv("OWLCAST_SECRET_KEY")); len(envKey) == 64 {
+		if decoded, err := hex.DecodeString(envKey); err == nil && len(decoded) == 32 {
+			return &CryptoManager{key: decoded}, nil
+		}
+	}
+
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	keyPath := filepath.Join(dataDir, "secret.key")
+	raw, err := os.ReadFile(keyPath)
+	if err == nil && len(raw) >= 64 {
+		decoded, decErr := hex.DecodeString(strings.TrimSpace(string(raw)))
+		if decErr == nil && len(decoded) == 32 {
+			return &CryptoManager{key: decoded}, nil
+		}
+	}
+
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(keyPath, []byte(hex.EncodeToString(key)), 0o600); err != nil {
+		return nil, err
+	}
+	return &CryptoManager{key: key}, nil
+}
+
+func (c *CryptoManager) Encrypt(plaintext string) (string, error) {
+	block, err := aes.NewCipher(c.key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		return "", err
+	}
+	sealed := gcm.Seal(nonce, nonce, []byte(plaintext), nil)
+	return base64.StdEncoding.EncodeToString(sealed), nil
+}
+
+func (c *CryptoManager) Decrypt(encoded string) (string, error) {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(c.key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	if len(data) < gcm.NonceSize() {
+		return "", errors.New("ciphertext too short")
+	}
+	nonce, ciphertext := data[:gcm.NonceSize()], data[gcm.NonceSize():]
+	plain, err := gcm.Open(nil, nonce, ciphertext, nil)
+	if err != nil {
+		return "", err
+	}
+	return string(plain), nil
+}
+
+func HashPassword(password string) (string, error) {
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	dk := deriveKey([]byte(password), salt, 100000)
+	return fmt.Sprintf("%s:%s", hex.EncodeToString(salt), hex.EncodeToString(dk)), nil
+}
+
+func VerifyPassword(password, stored string) bool {
+	parts := strings.SplitN(stored, ":", 2)
+	if len(parts) != 2 {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[0])
+	if err != nil {
+		return false
+	}
+	expected, err := hex.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	actual := deriveKey([]byte(password), salt, 100000)
+	return subtle.ConstantTimeCompare(actual, expected) == 1
+}
+
+func deriveKey(password, salt []byte, iterations int) []byte {
+	mac := hmac.New(sha256.New, password)
+	mac.Write(salt)
+	mac.Write([]byte{0, 0, 0, 1})
+	u := mac.Sum(nil)
+	res := make([]byte, len(u))
+	copy(res, u)
+	for i := 1; i < iterations; i++ {
+		m := hmac.New(sha256.New, password)
+		m.Write(u)
+		u = m.Sum(nil)
+		for j := range res {
+			res[j] ^= u[j]
+		}
+	}
+	return res
+}
+
+type SessionClaims struct {
+	UserID string `json:"uid"`
+	IP     string `json:"ip"`
+	Exp    int64  `json:"exp"`
+}
+
+func (c *CryptoManager) SignToken(userID, ip string, ttl time.Duration) (string, error) {
+	claims := SessionClaims{
+		UserID: userID,
+		IP:     ip,
+		Exp:    time.Now().Add(ttl).Unix(),
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", err
+	}
+	encPayload := base64.RawURLEncoding.EncodeToString(payload)
+	mac := hmac.New(sha256.New, c.key)
+	mac.Write([]byte(encPayload))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	return encPayload + "." + sig, nil
+}
+
+func (c *CryptoManager) VerifyToken(token, ip string) (string, error) {
+	parts := strings.SplitN(token, ".", 2)
+	if len(parts) != 2 {
+		return "", errors.New("malformed token")
+	}
+	mac := hmac.New(sha256.New, c.key)
+	mac.Write([]byte(parts[0]))
+	expectedSig := mac.Sum(nil)
+	actualSig, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || subtle.ConstantTimeCompare(expectedSig, actualSig) != 1 {
+		return "", errors.New("invalid token signature")
+	}
+	rawPayload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return "", err
+	}
+	var claims SessionClaims
+	if err := json.Unmarshal(rawPayload, &claims); err != nil {
+		return "", err
+	}
+	if time.Now().Unix() > claims.Exp {
+		return "", errors.New("session expired")
+	}
+	if claims.IP != "" && ip != "" && claims.IP != ip {
+		return "", errors.New("session IP mismatch")
+	}
+	return claims.UserID, nil
+}
+
+func GenerateRandomPassword(length int) (string, error) {
+	const charset = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*"
+	if length < 12 {
+		length = 12
+	}
+	out := make([]byte, length)
+	buf := make([]byte, length)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	for i := 0; i < length; i++ {
+		out[i] = charset[int(buf[i])%len(charset)]
+	}
+	return string(out), nil
+}
+
+func NewID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// --- api\store.go ---
+type User struct {
+	ID           string `json:"id"`
+	Email        string `json:"email"`
+	Name         string `json:"name"`
+	Avatar       string `json:"avatar"`
+	PasswordHash string `json:"passwordHash,omitempty"`
+	Role         string `json:"role"`      // "admin" | "user"
+	BoundIP      string `json:"boundIp"`   // optional or auto-bound IP lock
+	Revoked      bool   `json:"revoked"`   // true if access revoked by admin
+	InvitedBy    string `json:"invitedBy"` // admin email
+	Provider     string `json:"provider"`
+	Plan         string `json:"plan"`
+	Language     string `json:"language"`
+	CreatedAt    string `json:"createdAt"`
+}
+
+type PublicUser struct {
+	ID        string `json:"id"`
+	Email     string `json:"email"`
+	Name      string `json:"name"`
+	Avatar    string `json:"avatar"`
+	Role      string `json:"role"`
+	BoundIP   string `json:"boundIp"`
+	Revoked   bool   `json:"revoked"`
+	InvitedBy string `json:"invitedBy"`
+	Provider  string `json:"provider"`
+	Plan      string `json:"plan"`
+	Language  string `json:"language"`
+	CreatedAt string `json:"createdAt"`
+}
+
+func (u User) Public() PublicUser {
+	role := u.Role
+	if role == "" {
+		role = "user"
+	}
+	return PublicUser{
+		ID:        u.ID,
+		Email:     u.Email,
+		Name:      u.Name,
+		Avatar:    u.Avatar,
+		Role:      role,
+		BoundIP:   u.BoundIP,
+		Revoked:   u.Revoked,
+		InvitedBy: u.InvitedBy,
+		Provider:  u.Provider,
+		Plan:      u.Plan,
+		Language:  u.Language,
+		CreatedAt: u.CreatedAt,
+	}
+}
+
+type DiscordAccount struct {
+	ID             string `json:"id"`
+	UserID         string `json:"userId"`
+	DiscordID      string `json:"discordId"`
+	Username       string `json:"username"`
+	GlobalName     string `json:"globalName"`
+	AvatarURL      string `json:"avatarUrl"`
+	EncryptedToken string `json:"encryptedToken"`
+	TokenPreview   string `json:"tokenPreview"`
+	Status         string `json:"status"`
+	AddedAt        string `json:"addedAt"`
+}
+
+type PublicDiscordAccount struct {
+	ID         string `json:"id"`
+	UserID     string `json:"userId"`
+	DiscordID  string `json:"discordId"`
+	Username   string `json:"username"`
+	GlobalName string `json:"globalName"`
+	AvatarURL  string `json:"avatarUrl"`
+	Token      string `json:"token"`
+	Status     string `json:"status"`
+	AddedAt    string `json:"addedAt"`
+}
+
+func (a DiscordAccount) Public() PublicDiscordAccount {
+	return PublicDiscordAccount{
+		ID:         a.ID,
+		UserID:     a.UserID,
+		DiscordID:  a.DiscordID,
+		Username:   a.Username,
+		GlobalName: a.GlobalName,
+		AvatarURL:  a.AvatarURL,
+		Token:      a.TokenPreview,
+		Status:     a.Status,
+		AddedAt:    a.AddedAt,
+	}
+}
+
+type Campaign struct {
+	ID                 string   `json:"id"`
+	UserID             string   `json:"userId"`
+	Name               string   `json:"name"`
+	AccountID          string   `json:"accountId"`
+	DeliveryMode       string   `json:"deliveryMode"`
+	ContentMode        string   `json:"contentMode"`
+	Messages           []string `json:"messages"`
+	DelayValue         int      `json:"delayValue"`
+	DelayUnit          string   `json:"delayUnit"`
+	JitterPercent      int      `json:"jitterPercent"`
+	TypingSimulation   bool     `json:"typingSimulation"`
+	AutoPauseOnError   bool     `json:"autoPauseOnError"`
+	DailyWindowEnabled bool     `json:"dailyWindowEnabled"`
+	WindowStart        string   `json:"windowStart"`
+	WindowEnd          string   `json:"windowEnd"`
+	TargetChannels     []string `json:"targetChannels"`
+	Status             string   `json:"status"`
+	SentCount          int      `json:"sentCount"`
+	FailedCount        int      `json:"failedCount"`
+	LastSentAt         *string  `json:"lastSentAt"`
+	NextRunAt          *string  `json:"nextRunAt"`
+	LastError          *string  `json:"lastError"`
+	MessageCursor      int      `json:"messageCursor"`
+	CreatedAt          string   `json:"createdAt"`
+}
+
+type ActivityLog struct {
+	ID              string `json:"id"`
+	UserID          string `json:"userId"`
+	CampaignID      string `json:"campaignId"`
+	CampaignName    string `json:"campaignName"`
+	ChannelID       string `json:"channelId"`
+	AccountUsername string `json:"accountUsername"`
+	Status          string `json:"status"`
+	Detail          string `json:"detail"`
+	Timestamp       string `json:"timestamp"`
+}
+
+type Database struct {
+	Users     []User           `json:"users"`
+	Accounts  []DiscordAccount `json:"accounts"`
+	Campaigns []Campaign       `json:"campaigns"`
+	Logs      []ActivityLog    `json:"logs"`
+}
+
+type Store struct {
+	mu     sync.RWMutex
+	dbPath string
+}
+
+func DefaultDataDir() string {
+	if os.Getenv("VERCEL") == "1" {
+		return filepath.Join(os.TempDir(), "owlcast-data")
+	}
+	return filepath.Join(".", "data")
+}
+
+func NewStore(dataDir string) (*Store, error) {
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return nil, err
+	}
+	dbPath := filepath.Join(dataDir, "db.json")
+	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+		empty := Database{
+			Users:     []User{},
+			Accounts:  []DiscordAccount{},
+			Campaigns: []Campaign{},
+			Logs:      []ActivityLog{},
+		}
+		raw, _ := json.MarshalIndent(empty, "", "  ")
+		if err := os.WriteFile(dbPath, raw, 0o600); err != nil {
+			return nil, err
+		}
+	}
+	return &Store{dbPath: dbPath}, nil
+}
+
+func (s *Store) readLocked() Database {
+	raw, err := os.ReadFile(s.dbPath)
+	if err != nil {
+		return Database{}
+	}
+	var db Database
+	if err := json.Unmarshal(raw, &db); err != nil {
+		return Database{}
+	}
+	return db
+}
+
+func (s *Store) writeLocked(db Database) error {
+	raw, err := json.MarshalIndent(db, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.dbPath + "." + NewID() + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.dbPath)
+}
+
+func (s *Store) Read(fn func(db Database)) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	fn(s.readLocked())
+}
+
+func (s *Store) Update(fn func(db *Database)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	db := s.readLocked()
+	fn(&db)
+	return s.writeLocked(db)
+}
+
+func MaskToken(token string) string {
+	if len(token) < 10 {
+		return "••••••••"
+	}
+	return token[:6] + "••••••••" + token[len(token)-6:]
+}
+
+// --- api\discord.go ---
+const (
+	discordAPIBase = "https://discord.com/api/v10"
+	browserUA      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+type DiscordVerification struct {
+	Valid      bool
+	Token      string
+	DiscordID  string
+	Username   string
+	GlobalName string
+	AvatarURL  string
+	Error      string
+}
+
+type SendResult struct {
+	OK           bool
+	MessageID    string
+	RateLimited  bool
+	Fatal        bool
+	RetryAfterMs int64
+	Error        string
+}
+
+type AccountGate struct {
+	mu            sync.Mutex
+	nextAllowedAt time.Time
+}
+
+type SenderEngine struct {
+	store      *Store
+	crypto     *CryptoManager
+	httpClient *http.Client
+
+	locksMu sync.Mutex
+	active  map[string]bool
+	gatesMu sync.Mutex
+	gates   map[string]*AccountGate
+}
+
+func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
+	return &SenderEngine{
+		store:  store,
+		crypto: crypto,
+		httpClient: &http.Client{
+			Timeout: 15 * time.Second,
+		},
+		active: make(map[string]bool),
+		gates:  make(map[string]*AccountGate),
+	}
+}
+
+func (e *SenderEngine) getGate(accountID string) *AccountGate {
+	e.gatesMu.Lock()
+	defer e.gatesMu.Unlock()
+	g, ok := e.gates[accountID]
+	if !ok {
+		g = &AccountGate{}
+		e.gates[accountID] = g
+	}
+	return g
+}
+
+func (e *SenderEngine) VerifyToken(ctx context.Context, rawToken string) DiscordVerification {
+	clean := strings.Trim(strings.TrimSpace(rawToken), `"'`)
+	if clean == "" {
+		return DiscordVerification{Valid: false, Error: "Discord token is required."}
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discordAPIBase+"/users/@me", nil)
+	if err != nil {
+		return DiscordVerification{Valid: false, Error: err.Error()}
+	}
+	req.Header.Set("Authorization", clean)
+	req.Header.Set("User-Agent", browserUA)
+
+	resp, err := e.httpClient.Do(req)
+	if err != nil {
+		return DiscordVerification{Valid: false, Error: fmt.Sprintf("Network error: %v", err)}
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var errPayload struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(bodyBytes, &errPayload)
+		msg := errPayload.Message
+		if msg == "" {
+			msg = fmt.Sprintf("Discord rejected token (HTTP %d)", resp.StatusCode)
+		}
+		return DiscordVerification{Valid: false, Error: msg}
+	}
+
+	var u struct {
+		ID         string `json:"id"`
+		Username   string `json:"username"`
+		GlobalName string `json:"global_name"`
+		Avatar     string `json:"avatar"`
+	}
+	if err := json.Unmarshal(bodyBytes, &u); err != nil {
+		return DiscordVerification{Valid: false, Error: "Invalid response from Discord."}
+	}
+
+	globalName := u.GlobalName
+	if globalName == "" {
+		globalName = u.Username
+	}
+	avatarURL := ""
+	if u.Avatar != "" {
+		avatarURL = fmt.Sprintf("https://cdn.discordapp.com/avatars/%s/%s.png?size=128", u.ID, u.Avatar)
+	} else {
+		idNum, _ := strconv.ParseUint(u.ID, 10, 64)
+		avatarURL = fmt.Sprintf("https://cdn.discordapp.com/embed/avatars/%d.png", (idNum>>22)%6)
+	}
+
+	return DiscordVerification{
+		Valid:      true,
+		Token:      clean,
+		DiscordID:  u.ID,
+		Username:   u.Username,
+		GlobalName: globalName,
+		AvatarURL:  avatarURL,
+	}
+}
+
+func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token, channelID, content string, typingSim bool) SendResult {
+	gate := e.getGate(accountID)
+	gate.mu.Lock()
+	defer gate.mu.Unlock()
+
+	if wait := time.Until(gate.nextAllowedAt); wait > 0 {
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return SendResult{OK: false, Error: "cancelled"}
+		}
+	}
+
+	cleanCh := strings.TrimSpace(channelID)
+
+	if typingSim {
+		tReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/typing", discordAPIBase, cleanCh), nil)
+		tReq.Header.Set("Authorization", token)
+		tReq.Header.Set("User-Agent", browserUA)
+		if tResp, err := e.httpClient.Do(tReq); err == nil {
+			_ = tResp.Body.Close()
+		}
+		typingWait := time.Duration(800+mrand.Intn(1000)) * time.Millisecond
+		select {
+		case <-time.After(typingWait):
+		case <-ctx.Done():
+			return SendResult{OK: false, Error: "cancelled"}
+		}
+	}
+
+	payload, _ := json.Marshal(map[string]any{
+		"content": content,
+		"tts":     false,
+		"flags":   0,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/messages", discordAPIBase, cleanCh), bytes.NewReader(payload))
+	if err != nil {
+		return SendResult{OK: false, Error: err.Error()}
+	}
+	req.Header.Set("Authorization", token)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", browserUA)
+
+	resp, err := e.httpClient.Do(req)
+	if err != nil {
+		return SendResult{OK: false, Error: fmt.Sprintf("Request failed: %v", err)}
+	}
+	defer resp.Body.Close()
+
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+
+	if rem := resp.Header.Get("X-RateLimit-Remaining"); rem == "0" {
+		if resetAfter, err := strconv.ParseFloat(resp.Header.Get("X-RateLimit-Reset-After"), 64); err == nil && resetAfter > 0 {
+			gate.nextAllowedAt = time.Now().Add(time.Duration(resetAfter*1000+500) * time.Millisecond)
+		}
+	} else {
+		gate.nextAllowedAt = time.Now().Add(1500 * time.Millisecond)
+	}
+
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		var okBody struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(bodyBytes, &okBody)
+		return SendResult{OK: true, MessageID: okBody.ID}
+	}
+
+	var errBody struct {
+		Message    string   `json:"message"`
+		RetryAfter float64  `json:"retry_after"`
+		CaptchaKey []string `json:"captcha_key"`
+	}
+	_ = json.Unmarshal(bodyBytes, &errBody)
+
+	if resp.StatusCode == http.StatusTooManyRequests {
+		retrySec := errBody.RetryAfter
+		if retrySec <= 0 {
+			if h, err := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64); err == nil {
+				retrySec = h
+			}
+		}
+		if retrySec <= 0 {
+			retrySec = 5
+		}
+		waitMs := int64(retrySec*1000) + 1500
+		gate.nextAllowedAt = time.Now().Add(time.Duration(waitMs) * time.Millisecond)
+		return SendResult{
+			OK:           false,
+			RateLimited:  true,
+			RetryAfterMs: waitMs,
+			Error:        fmt.Sprintf("Rate limited — backing off %.1fs", retrySec),
+		}
+	}
+
+	if resp.StatusCode == http.StatusUnauthorized || len(errBody.CaptchaKey) > 0 {
+		msg := "Token invalid or expired (401) — campaign paused."
+		if len(errBody.CaptchaKey) > 0 {
+			msg = "Captcha challenge detected — campaign paused to protect account."
+		}
+		return SendResult{OK: false, Fatal: true, Error: msg}
+	}
+
+	msg := errBody.Message
+	if msg == "" {
+		msg = fmt.Sprintf("Discord error (HTTP %d)", resp.StatusCode)
+	}
+	return SendResult{OK: false, Error: msg}
+}
+
+func computeNextDelay(c Campaign) time.Duration {
+	val := c.DelayValue
+	if val < 1 {
+		val = 1
+	}
+	base := time.Duration(val) * time.Minute
+	switch c.DelayUnit {
+	case "seconds":
+		base = time.Duration(val) * time.Second
+	case "hours":
+		base = time.Duration(val) * time.Hour
+	}
+	if base < 5*time.Second {
+		base = 5 * time.Second
+	}
+	jitter := c.JitterPercent
+	if jitter < 0 {
+		jitter = 0
+	}
+	if jitter > 50 {
+		jitter = 50
+	}
+	factor := 1.0 + ((mrand.Float64()*2.0 - 1.0) * float64(jitter) / 100.0)
+	d := time.Duration(float64(base) * factor)
+	if d < 5*time.Second {
+		return 5 * time.Second
+	}
+	return d
+}
+
+func isWithinDailyWindow(c Campaign) bool {
+	if !c.DailyWindowEnabled || c.WindowStart == "" || c.WindowEnd == "" {
+		return true
+	}
+	hhmm := time.Now().Format("15:04")
+	if c.WindowStart <= c.WindowEnd {
+		return hhmm >= c.WindowStart && hhmm <= c.WindowEnd
+	}
+	return hhmm >= c.WindowStart || hhmm <= c.WindowEnd
+}
+
+func (e *SenderEngine) Start(ctx context.Context) {
+	ticker := time.NewTicker(1 * time.Second)
+	go func() {
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				e.Tick(ctx)
+			}
+		}
+	}()
+}
+
+func (e *SenderEngine) Tick(ctx context.Context) {
+	var dueIDs []string
+	now := time.Now()
+	e.store.Read(func(db Database) {
+		for _, c := range db.Campaigns {
+			if c.Status != "running" {
+				continue
+			}
+			if c.NextRunAt == nil {
+				dueIDs = append(dueIDs, c.ID)
+				continue
+			}
+			t, err := time.Parse(time.RFC3339Nano, *c.NextRunAt)
+			if err != nil || !now.Before(t) {
+				dueIDs = append(dueIDs, c.ID)
+			}
+		}
+	})
+	for _, id := range dueIDs {
+		go e.processCampaign(ctx, id)
+	}
+}
+
+func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
+	e.locksMu.Lock()
+	if e.active[campaignID] {
+		e.locksMu.Unlock()
+		return
+	}
+	e.active[campaignID] = true
+	e.locksMu.Unlock()
+
+	defer func() {
+		e.locksMu.Lock()
+		delete(e.active, campaignID)
+		e.locksMu.Unlock()
+	}()
+
+	var camp *Campaign
+	var acc *DiscordAccount
+	e.store.Read(func(db Database) {
+		for i := range db.Campaigns {
+			if db.Campaigns[i].ID == campaignID {
+				cCopy := db.Campaigns[i]
+				camp = &cCopy
+				break
+			}
+		}
+		if camp != nil {
+			for i := range db.Accounts {
+				if db.Accounts[i].ID == camp.AccountID {
+					aCopy := db.Accounts[i]
+					acc = &aCopy
+					break
+				}
+			}
+		}
+	})
+
+	if camp == nil || camp.Status != "running" {
+		return
+	}
+	if acc == nil {
+		_ = e.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == campaignID {
+					msg := "Linked Discord account not found."
+					db.Campaigns[i].Status = "paused"
+					db.Campaigns[i].LastError = &msg
+				}
+			}
+		})
+		return
+	}
+
+	if !isWithinDailyWindow(*camp) {
+		next := time.Now().Add(30 * time.Second).UTC().Format(time.RFC3339Nano)
+		_ = e.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == campaignID {
+					db.Campaigns[i].NextRunAt = &next
+				}
+			}
+		})
+		return
+	}
+
+	token, err := e.crypto.Decrypt(acc.EncryptedToken)
+	if err != nil {
+		_ = e.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == campaignID {
+					msg := "Failed to decrypt account token."
+					db.Campaigns[i].Status = "paused"
+					db.Campaigns[i].LastError = &msg
+				}
+			}
+		})
+		return
+	}
+
+	var msgs []string
+	for _, m := range camp.Messages {
+		if strings.TrimSpace(m) != "" {
+			msgs = append(msgs, m)
+		}
+	}
+	if len(msgs) == 0 || len(camp.TargetChannels) == 0 {
+		_ = e.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == campaignID {
+					msg := "Campaign has no messages or target channels."
+					db.Campaigns[i].Status = "paused"
+					db.Campaigns[i].LastError = &msg
+				}
+			}
+		})
+		return
+	}
+
+	msgIdx := 0
+	if camp.ContentMode == "rotation" {
+		msgIdx = mrand.Intn(len(msgs))
+	} else {
+		msgIdx = camp.MessageCursor % len(msgs)
+	}
+	content := msgs[msgIdx]
+
+	var rateLimitWait time.Duration
+	pausedByProtection := false
+
+	for idx, rawCh := range camp.TargetChannels {
+		stillRunning := false
+		e.store.Read(func(db Database) {
+			for _, c := range db.Campaigns {
+				if c.ID == campaignID && c.Status == "running" {
+					stillRunning = true
+					break
+				}
+			}
+		})
+		if !stillRunning {
+			break
+		}
+
+		channelID := strings.TrimSpace(strings.Split(rawCh, "(")[0])
+		channelID = strings.TrimPrefix(channelID, "*")
+		res := e.sendChannelMessage(ctx, acc.ID, token, channelID, content, camp.TypingSimulation)
+		ts := time.Now().UTC().Format(time.RFC3339Nano)
+
+		_ = e.store.Update(func(db *Database) {
+			var cPtr *Campaign
+			var aPtr *DiscordAccount
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == campaignID {
+					cPtr = &db.Campaigns[i]
+					break
+				}
+			}
+			for i := range db.Accounts {
+				if db.Accounts[i].ID == acc.ID {
+					aPtr = &db.Accounts[i]
+					break
+				}
+			}
+			if cPtr == nil {
+				return
+			}
+
+			logEntry := ActivityLog{
+				ID:              NewID(),
+				UserID:          cPtr.UserID,
+				CampaignID:      cPtr.ID,
+				CampaignName:    cPtr.Name,
+				ChannelID:       channelID,
+				AccountUsername: acc.Username,
+				Timestamp:       ts,
+			}
+
+			if res.OK {
+				cPtr.SentCount++
+				cPtr.LastSentAt = &ts
+				cPtr.LastError = nil
+				if aPtr != nil {
+					aPtr.Status = "active"
+				}
+				preview := content
+				if len(preview) > 48 {
+					preview = preview[:48] + "…"
+				}
+				logEntry.Status = "sent"
+				logEntry.Detail = fmt.Sprintf("Sent (%s)", preview)
+			} else if res.RateLimited {
+				d := time.Duration(res.RetryAfterMs) * time.Millisecond
+				if d > rateLimitWait {
+					rateLimitWait = d
+				}
+				errStr := res.Error
+				cPtr.LastError = &errStr
+				if aPtr != nil {
+					aPtr.Status = "rate_limited"
+				}
+				logEntry.Status = "rate_limited"
+				logEntry.Detail = res.Error
+			} else {
+				cPtr.FailedCount++
+				errStr := res.Error
+				cPtr.LastError = &errStr
+				if res.Fatal && cPtr.AutoPauseOnError {
+					cPtr.Status = "paused"
+					pausedByProtection = true
+					if aPtr != nil {
+						aPtr.Status = "invalid"
+					}
+				}
+				logEntry.Status = "error"
+				logEntry.Detail = res.Error
+			}
+
+			db.Logs = append([]ActivityLog{logEntry}, db.Logs...)
+			if len(db.Logs) > 250 {
+				db.Logs = db.Logs[:250]
+			}
+		})
+
+		if pausedByProtection {
+			break
+		}
+		if res.RateLimited {
+			select {
+			case <-time.After(time.Duration(res.RetryAfterMs) * time.Millisecond):
+			case <-ctx.Done():
+				return
+			}
+		} else if idx < len(camp.TargetChannels)-1 {
+			stagger := time.Duration(1500+mrand.Intn(2000)) * time.Millisecond
+			select {
+			case <-time.After(stagger):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+
+	_ = e.store.Update(func(db *Database) {
+		for i := range db.Campaigns {
+			if db.Campaigns[i].ID == campaignID {
+				db.Campaigns[i].MessageCursor = (msgIdx + 1) % len(msgs)
+				if db.Campaigns[i].Status == "running" {
+					delay := computeNextDelay(db.Campaigns[i])
+					if rateLimitWait > delay {
+						delay = rateLimitWait
+					}
+					next := time.Now().Add(delay).UTC().Format(time.RFC3339Nano)
+					db.Campaigns[i].NextRunAt = &next
+				}
+				break
+			}
+		}
+	})
+}
+
+// --- api\security.go ---
+type ipBucket struct {
+	tokens     float64
+	lastRefill time.Time
+}
+
+type RateLimiter struct {
+	mu      sync.Mutex
+	buckets map[string]*ipBucket
+	rate    float64 // tokens per second
+	burst   float64
+}
+
+func NewRateLimiter(perMinute int, burst int) *RateLimiter {
+	rl := &RateLimiter{
+		buckets: make(map[string]*ipBucket),
+		rate:    float64(perMinute) / 60.0,
+		burst:   float64(burst),
+	}
+	go rl.cleanupLoop()
+	return rl
+}
+
+func (rl *RateLimiter) cleanupLoop() {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for range ticker.C {
+		rl.mu.Lock()
+		cutoff := time.Now().Add(-10 * time.Minute)
+		for k, b := range rl.buckets {
+			if b.lastRefill.Before(cutoff) {
+				delete(rl.buckets, k)
+			}
+		}
+		rl.mu.Unlock()
+	}
+}
+
+func (rl *RateLimiter) Allow(ip string) bool {
+	rl.mu.Lock()
+	defer rl.mu.Unlock()
+
+	now := time.Now()
+	b, ok := rl.buckets[ip]
+	if !ok {
+		rl.buckets[ip] = &ipBucket{
+			tokens:     rl.burst - 1,
+			lastRefill: now,
+		}
+		return true
+	}
+
+	elapsed := now.Sub(b.lastRefill).Seconds()
+	b.tokens += elapsed * rl.rate
+	if b.tokens > rl.burst {
+		b.tokens = rl.burst
+	}
+	b.lastRefill = now
+
+	if b.tokens < 1 {
+		return false
+	}
+	b.tokens -= 1
+	return true
+}
+
+func ClientIP(r *http.Request) string {
+	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+		return cf
+	}
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		parts := strings.Split(xff, ",")
+		if p := strings.TrimSpace(parts[0]); p != "" {
+			return p
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil && host != "" {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func SecurityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		w.Header().Set(
+			"Content-Security-Policy",
+			"default-src 'self'; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://cdn.discordapp.com https://api.dicebear.com https://*.googleusercontent.com; connect-src 'self' https://challenges.cloudflare.com;",
+		)
+		next.ServeHTTP(w, r)
+	})
+}
+
+func RateLimitMiddleware(rl *RateLimiter, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := ClientIP(r)
+		if !rl.Allow(ip) {
+			w.Header().Set("Retry-After", "30")
+			writeError(w, http.StatusTooManyRequests, "Too many requests. Please slow down.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func VerifyTurnstile(ctx context.Context, token, remoteIP string) (bool, string) {
+	secret := strings.TrimSpace(os.Getenv("TURNSTILE_SECRET_KEY"))
+	siteKey := strings.TrimSpace(os.Getenv("TURNSTILE_SITE_KEY"))
+	if secret == "" || siteKey == "" {
+		// Turnstile not configured; allow local/unconfigured environments
+		return true, ""
+	}
+	if strings.TrimSpace(token) == "" {
+		return false, "Please complete the Cloudflare security check."
+	}
+
+	form := url.Values{
+		"secret":   {secret},
+		"response": {token},
+	}
+	if remoteIP != "" {
+		form.Set("remoteip", remoteIP)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://challenges.cloudflare.com/turnstile/v0/siteverify", strings.NewReader(form.Encode()))
+	if err != nil {
+		return false, "Failed to verify security challenge."
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	client := &http.Client{Timeout: 8 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, "Could not reach Cloudflare Turnstile."
+	}
+	defer resp.Body.Close()
+
+	var result struct {
+		Success bool `json:"success"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || !result.Success {
+		return false, "Cloudflare security check failed. Please retry."
+	}
+	return true, ""
+}
+
+// --- api\server.go ---
+const AdminEmail = "altzyroop@gmail.com"
+
+var emailRegex = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+
+type Server struct {
+	store         *Store
+	crypto        *CryptoManager
+	engine        *SenderEngine
+	globalLimiter *RateLimiter
+	authLimiter   *RateLimiter
+}
+
+func NewServer() (*Server, *SenderEngine, error) {
+	dataDir := DefaultDataDir()
+	cryptoMgr, err := NewCryptoManager(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := NewStore(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	engine := NewSenderEngine(store, cryptoMgr)
+	srv := &Server{
+		store:         store,
+		crypto:        cryptoMgr,
+		engine:        engine,
+		globalLimiter: NewRateLimiter(180, 40),
+		authLimiter:   NewRateLimiter(12, 6),
+	}
+	if err := srv.ensureAdmin(); err != nil {
+		return nil, nil, err
+	}
+	return srv, engine, nil
+}
+
+func (s *Server) ensureAdmin() error {
+	var hasAdmin bool
+	var needsPromote bool
+	s.store.Read(func(db Database) {
+		for _, u := range db.Users {
+			if strings.EqualFold(u.Email, AdminEmail) {
+				hasAdmin = true
+				if u.Role != "admin" {
+					needsPromote = true
+				}
+				break
+			}
+		}
+	})
+	if hasAdmin {
+		if needsPromote {
+			return s.store.Update(func(db *Database) {
+				for i := range db.Users {
+					if strings.EqualFold(db.Users[i].Email, AdminEmail) {
+						db.Users[i].Role = "admin"
+						db.Users[i].Plan = "ADMIN"
+						break
+					}
+				}
+			})
+		}
+		return nil
+	}
+
+	rawPass := strings.TrimSpace(os.Getenv("OWLCAST_ADMIN_PASSWORD"))
+	generated := false
+	if rawPass == "" {
+		var err error
+		rawPass, err = GenerateRandomPassword(16)
+		if err != nil {
+			return err
+		}
+		generated = true
+	}
+
+	hash, err := HashPassword(rawPass)
+	if err != nil {
+		return err
+	}
+
+	boundIP := strings.TrimSpace(os.Getenv("ADMIN_BOUND_IP"))
+	err = s.store.Update(func(db *Database) {
+		for _, u := range db.Users {
+			if strings.EqualFold(u.Email, AdminEmail) {
+				return
+			}
+		}
+		db.Users = append(db.Users, User{
+			ID:           NewID(),
+			Email:        AdminEmail,
+			Name:         "Admin",
+			Avatar:       fmt.Sprintf("https://api.dicebear.com/9.x/initials/svg?seed=%s&backgroundColor=4f46e5", url.QueryEscape("Admin")),
+			PasswordHash: hash,
+			Role:         "admin",
+			BoundIP:      boundIP,
+			Revoked:      false,
+			InvitedBy:    "system",
+			Provider:     "invite",
+			Plan:         "ADMIN",
+			Language:     "en",
+			CreatedAt:    time.Now().UTC().Format(time.RFC3339),
+		})
+	})
+	if err != nil {
+		return err
+	}
+
+	if generated {
+		log.Printf("[OWLCAST ADMIN BOOTSTRAP] Email: %s | Initial Password: %s", AdminEmail, rawPass)
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func isIPAllowedByEnv(ip string) bool {
+	allowed := strings.TrimSpace(os.Getenv("ADMIN_ALLOWED_IPS"))
+	if allowed == "" {
+		return true
+	}
+	for _, entry := range strings.Split(allowed, ",") {
+		if strings.TrimSpace(entry) == ip {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) authenticate(r *http.Request) (*User, bool) {
+	auth := r.Header.Get("Authorization")
+	if !strings.HasPrefix(auth, "Bearer ") {
+		return nil, false
+	}
+	token := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+	ip := ClientIP(r)
+	uid, err := s.crypto.VerifyToken(token, ip)
+	if err != nil {
+		return nil, false
+	}
+	var found *User
+	s.store.Read(func(db Database) {
+		for i := range db.Users {
+			if db.Users[i].ID == uid {
+				u := db.Users[i]
+				found = &u
+				break
+			}
+		}
+	})
+	if found == nil || found.Revoked {
+		return nil, false
+	}
+	if found.BoundIP != "" && found.BoundIP != ip {
+		return nil, false
+	}
+	if strings.EqualFold(found.Email, AdminEmail) && !isIPAllowedByEnv(ip) {
+		return nil, false
+	}
+	return found, true
+}
+
+func (s *Server) withAuth(handler func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := s.authenticate(r)
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "Unauthorized or IP mismatch. Please sign in.")
+			return
+		}
+		handler(w, r, user)
+	}
+}
+
+func (s *Server) withAdmin(handler func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
+	return s.withAuth(func(w http.ResponseWriter, r *http.Request, user *User) {
+		ip := ClientIP(r)
+		if !strings.EqualFold(user.Email, AdminEmail) || user.Role != "admin" {
+			writeError(w, http.StatusForbidden, "Admin access restricted to "+AdminEmail)
+			return
+		}
+		if user.BoundIP != "" && user.BoundIP != ip {
+			writeError(w, http.StatusForbidden, "Admin IP binding mismatch.")
+			return
+		}
+		if !isIPAllowedByEnv(ip) {
+			writeError(w, http.StatusForbidden, "IP not in ADMIN_ALLOWED_IPS.")
+			return
+		}
+		handler(w, r, user)
+	})
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"service":    "owlcast-go",
+		"status":     "ok",
+		"inviteOnly": true,
+		"vercel":     os.Getenv("VERCEL") == "1",
+	})
+}
+
+func (s *Server) handleSecurityConfig(w http.ResponseWriter, _ *http.Request) {
+	turnstileSiteKey := strings.TrimSpace(os.Getenv("TURNSTILE_SITE_KEY"))
+	if strings.TrimSpace(os.Getenv("TURNSTILE_SECRET_KEY")) == "" {
+		turnstileSiteKey = ""
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"inviteOnly":       true,
+		"turnstileSiteKey": turnstileSiteKey,
+	})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var body struct {
+		Email          string `json:"email"`
+		Password       string `json:"password"`
+		TurnstileToken string `json:"turnstileToken"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	ip := ClientIP(r)
+	if ok, msg := VerifyTurnstile(r.Context(), body.TurnstileToken, ip); !ok {
+		writeError(w, http.StatusForbidden, msg)
+		return
+	}
+
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if !emailRegex.MatchString(email) || body.Password == "" {
+		writeError(w, http.StatusBadRequest, "Email and password are required.")
+		return
+	}
+
+	var matched *User
+	s.store.Read(func(db Database) {
+		for i := range db.Users {
+			if db.Users[i].Email == email {
+				u := db.Users[i]
+				matched = &u
+				break
+			}
+		}
+	})
+
+	if matched == nil || matched.PasswordHash == "" || !VerifyPassword(body.Password, matched.PasswordHash) {
+		writeError(w, http.StatusUnauthorized, "Invalid email or password.")
+		return
+	}
+	if matched.Revoked {
+		writeError(w, http.StatusForbidden, "Your invite has been revoked by the administrator.")
+		return
+	}
+	if strings.EqualFold(matched.Email, AdminEmail) && !isIPAllowedByEnv(ip) {
+		writeError(w, http.StatusForbidden, "Admin login blocked from this IP address.")
+		return
+	}
+	if matched.BoundIP != "" && matched.BoundIP != ip {
+		writeError(w, http.StatusForbidden, fmt.Sprintf("Account is IP-bound to %s (your IP: %s).", matched.BoundIP, ip))
+		return
+	}
+
+	// Auto-bind admin IP on first successful login if not already bound
+	if strings.EqualFold(matched.Email, AdminEmail) && matched.BoundIP == "" {
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Users {
+				if db.Users[i].ID == matched.ID {
+					db.Users[i].BoundIP = ip
+					matched.BoundIP = ip
+					break
+				}
+			}
+		})
+	}
+
+	tok, err := s.crypto.SignToken(matched.ID, ip, 7*24*time.Hour)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to create session.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"token": tok,
+		"user":  matched.Public(),
+	})
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, user *User) {
+	writeJSON(w, http.StatusOK, map[string]any{"user": user.Public()})
+}
+
+func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodPatch {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var body struct {
+		Language string `json:"language"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	var updated User
+	_ = s.store.Update(func(db *Database) {
+		for i := range db.Users {
+			if db.Users[i].ID == user.ID {
+				if body.Language != "" {
+					db.Users[i].Language = body.Language
+				}
+				updated = db.Users[i]
+				break
+			}
+		}
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"user": updated.Public()})
+}
+
+func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin *User) {
+	switch r.Method {
+	case http.MethodGet:
+		var users []PublicUser
+		s.store.Read(func(db Database) {
+			for _, u := range db.Users {
+				users = append(users, u.Public())
+			}
+		})
+		if users == nil {
+			users = []PublicUser{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"users":   users,
+			"adminIp": ClientIP(r),
+		})
+
+	case http.MethodPost:
+		var body struct {
+			Email   string `json:"email"`
+			Name    string `json:"name"`
+			BoundIP string `json:"boundIp"`
+			Plan    string `json:"plan"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		email := strings.ToLower(strings.TrimSpace(body.Email))
+		if !emailRegex.MatchString(email) {
+			writeError(w, http.StatusBadRequest, "Please enter a valid email address.")
+			return
+		}
+		if strings.EqualFold(email, AdminEmail) {
+			writeError(w, http.StatusBadRequest, "Cannot invite the admin email.")
+			return
+		}
+
+		rawPass, err := GenerateRandomPassword(14)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to generate password.")
+			return
+		}
+		hash, err := HashPassword(rawPass)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to hash password.")
+			return
+		}
+
+		name := strings.TrimSpace(body.Name)
+		if name == "" {
+			local := strings.Split(email, "@")[0]
+			local = strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(local)
+			name = strings.Title(local) //nolint:staticcheck
+		}
+		plan := strings.TrimSpace(body.Plan)
+		if plan == "" {
+			plan = "INVITED"
+		}
+
+		var exists bool
+		var created User
+		_ = s.store.Update(func(db *Database) {
+			for _, u := range db.Users {
+				if u.Email == email {
+					exists = true
+					return
+				}
+			}
+			created = User{
+				ID:           NewID(),
+				Email:        email,
+				Name:         name,
+				Avatar:       fmt.Sprintf("https://api.dicebear.com/9.x/initials/svg?seed=%s&backgroundColor=4f46e5", url.QueryEscape(name)),
+				PasswordHash: hash,
+				Role:         "user",
+				BoundIP:      strings.TrimSpace(body.BoundIP),
+				Revoked:      false,
+				InvitedBy:    admin.Email,
+				Provider:     "invite",
+				Plan:         plan,
+				Language:     "en",
+				CreatedAt:    time.Now().UTC().Format(time.RFC3339),
+			}
+			db.Users = append(db.Users, created)
+		})
+		if exists {
+			writeError(w, http.StatusConflict, "This email is already invited.")
+			return
+		}
+
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"user":              created.Public(),
+			"generatedPassword": rawPass,
+		})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
+func (s *Server) handleAdminUserByID(w http.ResponseWriter, r *http.Request, _ *User) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/admin/users/")
+	switch r.Method {
+	case http.MethodPatch:
+		var body struct {
+			Action  string  `json:"action"` // reset_password | toggle_revoke | set_ip
+			BoundIP *string `json:"boundIp"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request")
+			return
+		}
+
+		var newPassword string
+		var updated *User
+		var errMsg string
+
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Users {
+				if db.Users[i].ID != id {
+					continue
+				}
+				if strings.EqualFold(db.Users[i].Email, AdminEmail) && body.Action == "toggle_revoke" {
+					errMsg = "Cannot revoke the primary admin account."
+					return
+				}
+				switch body.Action {
+				case "reset_password":
+					pw, err := GenerateRandomPassword(14)
+					if err != nil {
+						errMsg = "Failed to generate password."
+						return
+					}
+					hash, err := HashPassword(pw)
+					if err != nil {
+						errMsg = "Failed to hash password."
+						return
+					}
+					db.Users[i].PasswordHash = hash
+					newPassword = pw
+				case "toggle_revoke":
+					db.Users[i].Revoked = !db.Users[i].Revoked
+				case "set_ip":
+					if body.BoundIP != nil {
+						db.Users[i].BoundIP = strings.TrimSpace(*body.BoundIP)
+					}
+				default:
+					errMsg = "Unknown action."
+					return
+				}
+				uCopy := db.Users[i]
+				updated = &uCopy
+				return
+			}
+		})
+
+		if errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+		if updated == nil {
+			writeError(w, http.StatusNotFound, "User not found.")
+			return
+		}
+		resp := map[string]any{"user": updated.Public()}
+		if newPassword != "" {
+			resp["generatedPassword"] = newPassword
+		}
+		writeJSON(w, http.StatusOK, resp)
+
+	case http.MethodDelete:
+		var errMsg string
+		_ = s.store.Update(func(db *Database) {
+			var kept []User
+			for _, u := range db.Users {
+				if u.ID == id {
+					if strings.EqualFold(u.Email, AdminEmail) {
+						errMsg = "Cannot delete the primary admin account."
+						kept = append(kept, u)
+						continue
+					}
+					continue
+				}
+				kept = append(kept, u)
+			}
+			db.Users = kept
+		})
+		if errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
+func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, user *User) {
+	switch r.Method {
+	case http.MethodGet:
+		var list []PublicDiscordAccount
+		s.store.Read(func(db Database) {
+			for _, a := range db.Accounts {
+				if a.UserID == user.ID {
+					list = append(list, a.Public())
+				}
+			}
+		})
+		if list == nil {
+			list = []PublicDiscordAccount{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": list})
+
+	case http.MethodPost:
+		var body struct {
+			Token string `json:"token"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid body")
+			return
+		}
+		ver := s.engine.VerifyToken(r.Context(), body.Token)
+		if !ver.Valid {
+			writeError(w, http.StatusBadRequest, ver.Error)
+			return
+		}
+		encToken, err := s.crypto.Encrypt(ver.Token)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Encryption error")
+			return
+		}
+
+		var saved DiscordAccount
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Accounts {
+				if db.Accounts[i].UserID == user.ID && db.Accounts[i].DiscordID == ver.DiscordID {
+					db.Accounts[i].EncryptedToken = encToken
+					db.Accounts[i].TokenPreview = MaskToken(ver.Token)
+					db.Accounts[i].Username = ver.Username
+					db.Accounts[i].GlobalName = ver.GlobalName
+					db.Accounts[i].AvatarURL = ver.AvatarURL
+					db.Accounts[i].Status = "active"
+					saved = db.Accounts[i]
+					return
+				}
+			}
+			saved = DiscordAccount{
+				ID:             NewID(),
+				UserID:         user.ID,
+				DiscordID:      ver.DiscordID,
+				Username:       ver.Username,
+				GlobalName:     ver.GlobalName,
+				AvatarURL:      ver.AvatarURL,
+				EncryptedToken: encToken,
+				TokenPreview:   MaskToken(ver.Token),
+				Status:         "active",
+				AddedAt:        time.Now().UTC().Format(time.RFC3339),
+			}
+			db.Accounts = append(db.Accounts, saved)
+		})
+		writeJSON(w, http.StatusCreated, map[string]any{"account": saved.Public()})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
+func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodDelete {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/accounts/")
+	_ = s.store.Update(func(db *Database) {
+		var kept []DiscordAccount
+		for _, a := range db.Accounts {
+			if !(a.ID == id && a.UserID == user.ID) {
+				kept = append(kept, a)
+			}
+		}
+		db.Accounts = kept
+		for i := range db.Campaigns {
+			if db.Campaigns[i].UserID == user.ID && db.Campaigns[i].AccountID == id && db.Campaigns[i].Status == "running" {
+				msg := "Linked Discord account was removed."
+				db.Campaigns[i].Status = "paused"
+				db.Campaigns[i].LastError = &msg
+			}
+		}
+	})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *User) {
+	switch r.Method {
+	case http.MethodGet:
+		var list []Campaign
+		totalSent := 0
+		dailySent := 0
+		now := time.Now()
+		startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
+		s.store.Read(func(db Database) {
+			for _, c := range db.Campaigns {
+				if c.UserID == user.ID {
+					list = append(list, c)
+					totalSent += c.SentCount
+				}
+			}
+			for _, l := range db.Logs {
+				if l.UserID == user.ID && l.Status == "sent" {
+					if ts, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil && !ts.Before(startOfDay) {
+						dailySent++
+					}
+				}
+			}
+		})
+		if list == nil {
+			list = []Campaign{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"campaigns": list,
+			"totalSent": totalSent,
+			"dailySent": dailySent,
+		})
+
+	case http.MethodPost:
+		var body struct {
+			Name               string   `json:"name"`
+			AccountID          string   `json:"accountId"`
+			DeliveryMode       string   `json:"deliveryMode"`
+			ContentMode        string   `json:"contentMode"`
+			Messages           []string `json:"messages"`
+			DelayValue         int      `json:"delayValue"`
+			DelayUnit          string   `json:"delayUnit"`
+			JitterPercent      int      `json:"jitterPercent"`
+			TypingSimulation   bool     `json:"typingSimulation"`
+			AutoPauseOnError   bool     `json:"autoPauseOnError"`
+			DailyWindowEnabled bool     `json:"dailyWindowEnabled"`
+			WindowStart        string   `json:"windowStart"`
+			WindowEnd          string   `json:"windowEnd"`
+			TargetChannels     []string `json:"targetChannels"`
+			StartImmediately   bool     `json:"startImmediately"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		if strings.TrimSpace(body.Name) == "" {
+			writeError(w, http.StatusBadRequest, "Campaign name is required.")
+			return
+		}
+		if body.AccountID == "" {
+			writeError(w, http.StatusBadRequest, "Please select a Discord account.")
+			return
+		}
+		var cleanMsgs []string
+		for _, m := range body.Messages {
+			if t := strings.TrimSpace(m); t != "" {
+				cleanMsgs = append(cleanMsgs, t)
+			}
+		}
+		if len(cleanMsgs) == 0 {
+			writeError(w, http.StatusBadRequest, "At least one message is required.")
+			return
+		}
+		var cleanChannels []string
+		for _, ch := range body.TargetChannels {
+			if t := strings.TrimSpace(ch); t != "" {
+				cleanChannels = append(cleanChannels, t)
+			}
+		}
+		if len(cleanChannels) == 0 {
+			writeError(w, http.StatusBadRequest, "At least one target channel ID is required.")
+			return
+		}
+
+		accountExists := false
+		s.store.Read(func(db Database) {
+			for _, a := range db.Accounts {
+				if a.ID == body.AccountID && a.UserID == user.ID {
+					accountExists = true
+					break
+				}
+			}
+		})
+		if !accountExists {
+			writeError(w, http.StatusBadRequest, "Selected Discord account not found.")
+			return
+		}
+
+		delayVal := body.DelayValue
+		if delayVal < 1 {
+			delayVal = 1
+		}
+		status := "idle"
+		var nextRun *string
+		if body.StartImmediately {
+			status = "running"
+			nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+			nextRun = &nowStr
+		}
+		if body.DeliveryMode == "" {
+			body.DeliveryMode = "message"
+		}
+		if body.ContentMode == "" {
+			body.ContentMode = "rotation"
+		}
+		if body.DelayUnit == "" {
+			body.DelayUnit = "minutes"
+		}
+
+		created := Campaign{
+			ID:                 NewID(),
+			UserID:             user.ID,
+			Name:               strings.TrimSpace(body.Name),
+			AccountID:          body.AccountID,
+			DeliveryMode:       body.DeliveryMode,
+			ContentMode:        body.ContentMode,
+			Messages:           cleanMsgs,
+			DelayValue:         delayVal,
+			DelayUnit:          body.DelayUnit,
+			JitterPercent:      body.JitterPercent,
+			TypingSimulation:   body.TypingSimulation,
+			AutoPauseOnError:   body.AutoPauseOnError,
+			DailyWindowEnabled: body.DailyWindowEnabled,
+			WindowStart:        body.WindowStart,
+			WindowEnd:          body.WindowEnd,
+			TargetChannels:     cleanChannels,
+			Status:             status,
+			NextRunAt:          nextRun,
+			CreatedAt:          time.Now().UTC().Format(time.RFC3339),
+		}
+		_ = s.store.Update(func(db *Database) {
+			db.Campaigns = append([]Campaign{created}, db.Campaigns...)
+		})
+		writeJSON(w, http.StatusCreated, map[string]any{"campaign": created})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
+func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user *User) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/campaigns/")
+	switch r.Method {
+	case http.MethodPatch:
+		var body struct {
+			Status string `json:"status"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request")
+			return
+		}
+		if body.Status != "running" && body.Status != "paused" && body.Status != "idle" {
+			writeError(w, http.StatusBadRequest, "Invalid status.")
+			return
+		}
+		var updated *Campaign
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == id && db.Campaigns[i].UserID == user.ID {
+					db.Campaigns[i].Status = body.Status
+					if body.Status == "running" {
+						db.Campaigns[i].LastError = nil
+						nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+						db.Campaigns[i].NextRunAt = &nowStr
+					} else {
+						db.Campaigns[i].NextRunAt = nil
+					}
+					cCopy := db.Campaigns[i]
+					updated = &cCopy
+					break
+				}
+			}
+		})
+		if updated == nil {
+			writeError(w, http.StatusNotFound, "Campaign not found.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
+
+	case http.MethodDelete:
+		_ = s.store.Update(func(db *Database) {
+			var kept []Campaign
+			for _, c := range db.Campaigns {
+				if !(c.ID == id && c.UserID == user.ID) {
+					kept = append(kept, c)
+				}
+			}
+			db.Campaigns = kept
+		})
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
+func (s *Server) handleLogs(w http.ResponseWriter, _ *http.Request, user *User) {
+	var logs []ActivityLog
+	s.store.Read(func(db Database) {
+		for _, l := range db.Logs {
+			if l.UserID == user.ID {
+				logs = append(logs, l)
+				if len(logs) >= 60 {
+					break
+				}
+			}
+		}
+	})
+	if logs == nil {
+		logs = []ActivityLog{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"logs": logs})
+}
+
+func (s *Server) Router(serveStatic bool) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/health", s.handleHealth)
+	mux.Handle("/api/auth/login", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleLogin)))
+	mux.HandleFunc("/api/auth/security-config", s.handleSecurityConfig)
+	mux.HandleFunc("/api/auth/me", s.withAuth(s.handleMe))
+	mux.HandleFunc("/api/auth/preferences", s.withAuth(s.handlePreferences))
+	mux.HandleFunc("/api/admin/users", s.withAdmin(s.handleAdminUsers))
+	mux.HandleFunc("/api/admin/users/", s.withAdmin(s.handleAdminUserByID))
+	mux.HandleFunc("/api/accounts", s.withAuth(s.handleAccounts))
+	mux.HandleFunc("/api/accounts/", s.withAuth(s.handleAccountByID))
+	mux.HandleFunc("/api/campaigns", s.withAuth(s.handleCampaigns))
+	mux.HandleFunc("/api/campaigns/", s.withAuth(s.handleCampaignByID))
+	mux.HandleFunc("/api/logs", s.withAuth(s.handleLogs))
+
+	if serveStatic {
+		distDir := filepath.Join(".", "dist")
+		fileServer := http.FileServer(http.Dir(distDir))
+		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeError(w, http.StatusNotFound, "API route not found")
+				return
+			}
+			target := filepath.Join(distDir, filepath.Clean(r.URL.Path))
+			if info, err := os.Stat(target); err == nil && !info.IsDir() {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+			indexFile := filepath.Join(distDir, "index.html")
+			if _, err := os.Stat(indexFile); err == nil {
+				http.ServeFile(w, r, indexFile)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"service": "owlcast-go", "status": "running"})
+		})
+	}
+
+	return RateLimitMiddleware(s.globalLimiter, SecurityHeadersMiddleware(mux))
 }
