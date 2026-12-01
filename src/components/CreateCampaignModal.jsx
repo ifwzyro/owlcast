@@ -233,7 +233,7 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
             <div className="form-row">
               <input
                 type="number"
-                min={delayUnit === 'seconds' ? 30 : 1}
+                min={delayUnit === 'seconds' ? 10 : 1}
                 className="input"
                 value={delayValue}
                 onChange={(e) => setDelayValue(e.target.value)}
@@ -249,10 +249,22 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
               </select>
             </div>
             {delayUnit === 'seconds' && Number(delayValue) < 30 && (
-              <span style={{ fontSize: 11.5, color: '#fbbf24' }}>
-                Minimum safe interval is 30 seconds to protect your Discord account from token
-                invalidation.
-              </span>
+              <div
+                style={{
+                  marginTop: 6,
+                  padding: '8px 10px',
+                  borderRadius: 7,
+                  background: 'rgba(239, 68, 68, 0.1)',
+                  border: '1px solid rgba(239, 68, 68, 0.3)',
+                  color: '#fca5a5',
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                }}
+              >
+                <strong>High Risk (Under 30s):</strong> Sending faster than every 30 seconds can
+                get your Discord account flagged, locked, or banned. Running at this speed is
+                entirely your own choice and responsibility.
+              </div>
             )}
           </div>
 

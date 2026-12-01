@@ -905,8 +905,8 @@ func computeNextDelay(c Campaign) time.Duration {
 	case "hours":
 		base = time.Duration(val) * time.Hour
 	}
-	if base < 30*time.Second {
-		base = 30 * time.Second
+	if base < 10*time.Second {
+		base = 10 * time.Second
 	}
 	jitter := c.JitterPercent
 	if jitter < 0 {
@@ -917,8 +917,8 @@ func computeNextDelay(c Campaign) time.Duration {
 	}
 	factor := 1.0 + ((mrand.Float64()*2.0 - 1.0) * float64(jitter) / 100.0)
 	d := time.Duration(float64(base) * factor)
-	if d < 30*time.Second {
-		return 30 * time.Second
+	if d < 10*time.Second {
+		return 10 * time.Second
 	}
 	return d
 }
