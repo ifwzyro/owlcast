@@ -1029,6 +1029,13 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               </button>
               <button
                 type="button"
+                onClick={() => onNavigate('changelog')}
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 12.5 }}
+              >
+                Changelog
+              </button>
+              <button
+                type="button"
                 onClick={() => onNavigate('tickets')}
                 style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 12.5 }}
               >

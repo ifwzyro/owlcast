@@ -1,0 +1,169 @@
+import React from 'react';
+import { ShieldCheck, Sparkles, Zap, Ticket, Lock, Mail } from 'lucide-react';
+import { PublicHeader } from './PublicHeader.jsx';
+import { WandIcon } from './WizardIcons.jsx';
+
+const RELEASES = [
+  {
+    version: 'v1.6',
+    tag: 'Security',
+    icon: ShieldCheck,
+    color: '#4ade80',
+    title: 'Discord Account Safety & Session Hardening',
+    summary:
+      'Hardened Discord REST and Gateway requests so continuous campaigns and DM Logging stay safe.',
+    items: [
+      'Added full browser-matched headers and unique snowflake nonces on every message.',
+      'Enforced a 30-second minimum safe interval floor and realistic 1.2s–2.8s typing simulation.',
+      'Added a 3-consecutive-error circuit breaker that auto-pauses failing campaigns.',
+      'Upgraded DM Gateway Identify payloads with fatal close-code stops and exponential backoff.',
+    ],
+  },
+  {
+    version: 'v1.5',
+    tag: 'Tickets',
+    icon: Ticket,
+    color: '#60a5fa',
+    title: 'Dedicated /tickets Portal & Instant Credentials',
+    summary:
+      'Replaced external Discord DM requests with an on-site Ask Access & Support ticket system.',
+    items: [
+      'Added /tickets page to view all your tickets by email with automatic live refresh.',
+      'Approved access tickets now display your generated email and password right in the ticket with 1-click Copy and Go to Login.',
+      'Added an Admin Tickets tab in the vault with inline replies and 1-click Approve & Grant Access.',
+    ],
+  },
+  {
+    version: 'v1.4',
+    tag: 'Feature',
+    icon: Mail,
+    color: '#a5b4fc',
+    title: 'Real-Time DM & Ping Logging',
+    summary:
+      'Optional Discord webhook logging for incoming Direct Messages and direct server pings.',
+    items: [
+      'Added optional DM Logging Webhook URL field when creating or editing campaigns.',
+      'Forwards incoming DMs (📩 New DM) and direct @user pings (❄️ You Were Pinged) with Jump links.',
+      'Automatically ignores @everyone and @here pings and includes a step-by-step Webhook guide popup.',
+    ],
+  },
+  {
+    version: 'v1.3',
+    tag: 'Admin & Limits',
+    icon: Lock,
+    color: '#fbbf24',
+    title: 'Invite Durations & Per-User Daily Limits',
+    summary:
+      'Removed the fixed 500 daily cap in favor of Unlimited (∞) sending by default and granular admin controls.',
+    items: [
+      'Added time-limited invite durations (1d, 7d, 30d, Custom, or Lifetime) with automatic expiry revocation.',
+      'Added per-user daily message limits configurable by the admin, with live remaining/unlimited indicators on the dashboard.',
+    ],
+  },
+  {
+    version: 'v1.2',
+    tag: 'Performance',
+    icon: Zap,
+    color: '#38bdf8',
+    title: 'Sub-10ms Dashboard & Full Campaign Controls',
+    summary:
+      'Eliminated database roundtrip lag and wired every action on the dashboard.',
+    items: [
+      'Added in-memory read caching with background Neon PostgreSQL sync and Gzip compression.',
+      'Consolidated polling into a single /api/dashboard endpoint with optimistic UI button states.',
+      'Added Edit Campaign, Run Now (test send), Re-verify Account, Clear Logs, and an interactive 3-step onboarding tutorial.',
+    ],
+  },
+  {
+    version: 'v1.1',
+    tag: 'Launch',
+    icon: Sparkles,
+    color: '#818cf8',
+    title: 'Owlcast Core, Encryption & Multi-Language UI',
+    summary:
+      'Initial Owlcast release built on a Go backend with invite-only security.',
+    items: [
+      'Encrypted Discord tokens at rest with AES-256-GCM and signed IP-bound sessions with HMAC-SHA256.',
+      'Added DDoS per-IP rate limiting, strict CSP headers, and Cloudflare Turnstile support.',
+      'Launched 8-language dashboard support, mobile navigation, Docs, and FAQ pages.',
+    ],
+  },
+];
+
+export function ChangelogPage({ onNavigate, isAuthenticated }) {
+  return (
+    <div className="app-shell">
+      <PublicHeader page="changelog" onNavigate={onNavigate} isAuthenticated={isAuthenticated} />
+
+      <main className="main-container" style={{ maxWidth: 880 }}>
+        <section className="card card-highlight anim-fade-up">
+          <div className="pill-tag">
+            <WandIcon size={13} />
+            Release Notes
+          </div>
+          <h1 className="card-title" style={{ fontSize: 26, marginBottom: 6 }}>
+            Owlcast Changelog
+          </h1>
+          <p className="card-subtitle">
+            Security upgrades, performance improvements, and new features shipped to Owlcast.
+          </p>
+        </section>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {RELEASES.map((rel) => {
+            const Icon = rel.icon;
+            return (
+              <section key={rel.version} className="card anim-fade-up">
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                    marginBottom: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Icon size={18} color={rel.color} />
+                    <h2 className="card-title" style={{ fontSize: 18 }}>
+                      {rel.title}
+                    </h2>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="pill-tag" style={{ marginBottom: 0 }}>
+                      {rel.tag}
+                    </span>
+                    <span className="stat-chip mono" style={{ fontSize: 12 }}>
+                      {rel.version}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="card-subtitle" style={{ marginBottom: 12 }}>
+                  {rel.summary}
+                </p>
+
+                <ul
+                  style={{
+                    margin: 0,
+                    paddingLeft: 18,
+                    color: 'var(--text-secondary)',
+                    fontSize: 13.5,
+                    lineHeight: 1.75,
+                  }}
+                >
+                  {rel.items.map((item, i) => (
+                    <li key={i}>{item}</li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
+      </main>
+
+      <footer className="footer">© {new Date().getFullYear()} Owlcast. All rights reserved.</footer>
+    </div>
+  );
+}

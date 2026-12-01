@@ -398,6 +398,13 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
           </button>
           <button
             type="button"
+            onClick={() => onNavigate('changelog')}
+            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
+          >
+            Changelog
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
           >

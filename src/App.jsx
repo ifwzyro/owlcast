@@ -5,6 +5,7 @@ import { LandingPage } from './components/LandingPage.jsx';
 import { DocsPage } from './components/DocsPage.jsx';
 import { FaqPage } from './components/FaqPage.jsx';
 import { TicketsPage } from './components/TicketsPage.jsx';
+import { ChangelogPage } from './components/ChangelogPage.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
 import { AdminPanel } from './components/AdminPanel.jsx';
@@ -15,6 +16,7 @@ const PATH_TO_PAGE = {
   '/docs': 'docs',
   '/faq': 'faq',
   '/tickets': 'tickets',
+  '/changelog': 'changelog',
   '/login': 'login',
   '/dashboard': 'dashboard',
   '/banana': 'banana',
@@ -25,6 +27,7 @@ const PAGE_TO_PATH = {
   docs: '/docs',
   faq: '/faq',
   tickets: '/tickets',
+  changelog: '/changelog',
   login: '/login',
   dashboard: '/dashboard',
   banana: '/banana',
@@ -93,6 +96,10 @@ export function App() {
 
   if (page === 'faq') {
     return <FaqPage onNavigate={navigate} isAuthenticated={Boolean(user)} />;
+  }
+
+  if (page === 'changelog') {
+    return <ChangelogPage onNavigate={navigate} isAuthenticated={Boolean(user)} />;
   }
 
   if (page === 'tickets') {
