@@ -3,8 +3,6 @@ package handler
 import (
 	"net/http"
 	"sync"
-
-	"owlcast/internal/owlcast"
 )
 
 var (
@@ -15,7 +13,7 @@ var (
 
 func Handler(w http.ResponseWriter, r *http.Request) {
 	once.Do(func() {
-		srv, _, err := owlcast.NewServer()
+		srv, _, err := NewServer()
 		if err != nil {
 			initErr = err
 			return
