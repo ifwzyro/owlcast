@@ -22,6 +22,8 @@ import {
   ChevronUp,
   MessageCircle,
   Lock,
+  Crown,
+  Mail,
 } from 'lucide-react';
 import { api, clearStoredAuth, setStoredAuth, getStoredAuth } from '../api.js';
 import { LANGUAGES, t } from '../i18n.js';
@@ -100,6 +102,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [toast, setToast] = useState('');
 
   // Standalone DM Auto-Responder state
+  const [arOpen, setArOpen] = useState(false);
   const [arAccountId, setArAccountId] = useState('');
   const [arEnabled, setArEnabled] = useState(false);
   const [arMessage, setArMessage] = useState('');
@@ -403,7 +406,14 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   : undefined
               }
             >
-              {isPremium ? '✨ PREMIUM' : user.plan || 'FREE'}
+              {isPremium ? (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Crown size={12} />
+                  PREMIUM
+                </span>
+              ) : (
+                user.plan || 'FREE'
+              )}
             </span>
             <button
               type="button"
@@ -838,122 +848,6 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               )}
             </section>
 
-            {/* Standalone DM Auto-Responder (Premium) */}
-            <section className="card anim-fade-up">
-              <div className="card-header">
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                    <MessageCircle size={18} color="#fbbf24" />
-                    <h2 className="card-title">DM Auto-Responder</h2>
-                    <span
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: 700,
-                        padding: '2px 8px',
-                        borderRadius: 999,
-                        background: 'rgba(245, 158, 11, 0.16)',
-                        color: '#fbbf24',
-                        border: '1px solid rgba(245, 158, 11, 0.35)',
-                      }}
-                    >
-                      ✨ PREMIUM
-                    </span>
-                  </div>
-                  <p className="card-subtitle">
-                    Automatically reply to incoming Direct Messages after a human delay with a
-                    per-user cooldown (DM only, never replies to server pings).
-                  </p>
-                </div>
-
-                {!isPremium && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      setTicketCategory('access');
-                      setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
-                      setShowSupportTicket(true);
-                    }}
-                  >
-                    <Lock size={13} />
-                    Upgrade ($4.99 / 2w)
-                  </button>
-                )}
-              </div>
-
-              {!isPremium ? (
-                <div className="empty-box">
-                  DM Auto-Responder is a Premium feature (<strong>$4.99 / 2 weeks</strong>). Open a
-                  ticket to upgrade your account and unlock custom automatic DM replies.
-                </div>
-              ) : accounts.length === 0 ? (
-                <div className="empty-box">
-                  Connect a Discord account above first to enable DM Auto-Responder.
-                </div>
-              ) : (
-                <form onSubmit={handleSaveAutoReply} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div className="form-row">
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Discord Account</label>
-                      <select
-                        className="select"
-                        value={arAccountId}
-                        onChange={(e) => handleSelectArAccount(e.target.value)}
-                      >
-                        {accounts.map((acc) => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.globalName || acc.username} (@{acc.username})
-                            {acc.autoReplyEnabled ? ' — Active' : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label">Per-User Cooldown (minutes, min 5)</label>
-                      <input
-                        type="number"
-                        min={5}
-                        className="input"
-                        value={arCooldown}
-                        onChange={(e) => setArCooldown(e.target.value)}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Custom DM Auto-Reply Message</label>
-                    <textarea
-                      className="textarea"
-                      style={{ minHeight: 72 }}
-                      placeholder="e.g. check my bio / dm @main"
-                      value={arMessage}
-                      onChange={(e) => setArMessage(e.target.value)}
-                      required={arEnabled}
-                    />
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}>
-                      <label className="switch">
-                        <input
-                          type="checkbox"
-                          checked={arEnabled}
-                          onChange={(e) => setArEnabled(e.target.checked)}
-                        />
-                        <span className="slider" />
-                      </label>
-                      <span>{arEnabled ? 'DM Auto-Responder Enabled' : 'DM Auto-Responder Paused'}</span>
-                    </label>
-
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={arSaving}>
-                      {arSaving ? 'Saving…' : 'Save Auto-Responder'}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </section>
-
             {/* Owlcast Campaigns */}
             <section className="card anim-fade-up">
               <div className="card-header">
@@ -1083,13 +977,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
 
                           {camp.dmWebhookUrl && (
                             <div className="stat-chip" style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}>
-                              <span>📩 DM Logging</span>
+                              <Mail size={12} />
+                              <span>DM Logging</span>
                             </div>
                           )}
 
                           {camp.autoReplyEnabled && (
                             <div className="stat-chip" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: '#fbbf24' }}>
-                              <span>✨ Auto-Reply</span>
+                              <Crown size={12} />
+                              <span>Auto-Reply</span>
                             </div>
                           )}
 
@@ -1132,6 +1028,168 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   })}
                 </div>
               )}
+            </section>
+
+            {/* Standalone DM Auto-Responder (Premium, Collapsible Dropdown) */}
+            <section className="card anim-fade-up" style={{ padding: 0, overflow: 'hidden' }}>
+              <button
+                type="button"
+                className="accordion-trigger"
+                onClick={() => setArOpen((prev) => !prev)}
+                aria-expanded={arOpen}
+                style={{ padding: '18px 20px', width: '100%', textAlign: 'left' }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%' }}>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <MessageCircle size={18} color="#fbbf24" />
+                      <h2 className="card-title" style={{ margin: 0 }}>DM Auto-Responder</h2>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: 10.5,
+                          fontWeight: 700,
+                          padding: '2px 8px',
+                          borderRadius: 999,
+                          background: 'rgba(245, 158, 11, 0.16)',
+                          color: '#fbbf24',
+                          border: '1px solid rgba(245, 158, 11, 0.35)',
+                        }}
+                      >
+                        <Crown size={11} />
+                        PREMIUM
+                      </span>
+                      {isPremium && arEnabled && (
+                        <span className="status-dot status-active" style={{ fontSize: 11 }}>
+                          <span className="live-dot" />
+                          Active
+                        </span>
+                      )}
+                    </div>
+                    <p className="card-subtitle" style={{ margin: '4px 0 0', fontWeight: 400 }}>
+                      Automatically reply to incoming Direct Messages after a human delay with a per-user cooldown.
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                    <ChevronDown
+                      size={18}
+                      className={`accordion-chevron ${arOpen ? 'open' : ''}`}
+                      style={{ color: 'var(--text-secondary)' }}
+                    />
+                  </div>
+                </div>
+              </button>
+
+              <div className={`accordion-collapse ${arOpen ? 'open' : ''}`}>
+                <div className="accordion-collapse-inner">
+                  <div
+                    style={{
+                      padding: '0 20px 20px',
+                      borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                      paddingTop: 16,
+                    }}
+                  >
+                    {!isPremium ? (
+                      <div
+                        className="empty-box"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span>
+                          DM Auto-Responder is a Premium feature (<strong>$4.99 / 2 weeks</strong>). Open a
+                          ticket to upgrade your account and unlock custom automatic DM replies.
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            setTicketCategory('access');
+                            setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
+                            setShowSupportTicket(true);
+                          }}
+                        >
+                          <Lock size={13} />
+                          Upgrade ($4.99 / 2w)
+                        </button>
+                      </div>
+                    ) : accounts.length === 0 ? (
+                      <div className="empty-box">
+                        Connect a Discord account above first to enable DM Auto-Responder.
+                      </div>
+                    ) : (
+                      <form onSubmit={handleSaveAutoReply} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        <div className="form-row">
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label">Discord Account</label>
+                            <select
+                              className="select"
+                              value={arAccountId}
+                              onChange={(e) => handleSelectArAccount(e.target.value)}
+                            >
+                              {accounts.map((acc) => (
+                                <option key={acc.id} value={acc.id}>
+                                  {acc.globalName || acc.username} (@{acc.username})
+                                  {acc.autoReplyEnabled ? ' — Active' : ''}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label">Per-User Cooldown (minutes, min 5)</label>
+                            <input
+                              type="number"
+                              min={5}
+                              className="input"
+                              value={arCooldown}
+                              onChange={(e) => setArCooldown(e.target.value)}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="form-group" style={{ marginBottom: 0 }}>
+                          <label className="form-label">Custom DM Auto-Reply Message</label>
+                          <textarea
+                            className="textarea"
+                            style={{ minHeight: 72 }}
+                            placeholder="e.g. check my bio / dm @main"
+                            value={arMessage}
+                            onChange={(e) => setArMessage(e.target.value)}
+                            required={arEnabled}
+                          />
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}>
+                            <label className="switch">
+                              <input
+                                type="checkbox"
+                                checked={arEnabled}
+                                onChange={(e) => setArEnabled(e.target.checked)}
+                              />
+                              <span className="slider" />
+                            </label>
+                            <span>{arEnabled ? 'DM Auto-Responder Enabled' : 'DM Auto-Responder Paused'}</span>
+                          </label>
+
+                          <button type="submit" className="btn btn-primary btn-sm" disabled={arSaving}>
+                            {arSaving ? 'Saving…' : 'Save Auto-Responder'}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+                </div>
+              </div>
             </section>
           </>
         )}

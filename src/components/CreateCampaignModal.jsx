@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ChevronDown, Plus, Trash2, HelpCircle } from 'lucide-react';
+import { X, ChevronDown, Plus, Trash2, HelpCircle, Mail } from 'lucide-react';
 import { api } from '../api.js';
 
 export function CreateCampaignModal({
@@ -523,7 +523,8 @@ export function CreateCampaignModal({
               <div className="modal-header" style={{ marginBottom: 14 }}>
                 <div>
                   <div className="pill-tag" style={{ marginBottom: 8 }}>
-                    📩 DM Logging Guide
+                    <Mail size={12} />
+                    DM Logging Guide
                   </div>
                   <h3 className="modal-title">How to Create a Discord Webhook</h3>
                   <p className="modal-desc">Takes 15 seconds in any server you own.</p>

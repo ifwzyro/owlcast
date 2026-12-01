@@ -42,6 +42,7 @@ export function App() {
   const [user, setUser] = useState(() => getStoredAuth().user);
   const [checking, setChecking] = useState(true);
   const [page, setPage] = useState(() => getPageFromPath());
+  const [adminTab, setAdminTab] = useState('tickets');
 
   const navigate = useCallback((targetPage) => {
     const nextPath = PAGE_TO_PATH[targetPage] || '/';
@@ -147,21 +148,56 @@ export function App() {
                 <OwlWizardLogo size={30} />
                 <span>Owlcast</span>
               </a>
+              <nav className="nav-links">
+                <button
+                  type="button"
+                  className={`nav-pill ${adminTab === 'tickets' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('tickets')}
+                >
+                  Tickets
+                </button>
+                <button
+                  type="button"
+                  className={`nav-pill ${adminTab === 'users' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('users')}
+                >
+                  Users &amp; Invites
+                </button>
+              </nav>
             </div>
             <div className="nav-right">
+              <span className="plan-badge mono" style={{ color: '#93c5fd' }}>
+                ADMIN VAULT
+              </span>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
                 onClick={() => navigate('dashboard')}
               >
                 <ArrowLeft size={14} />
-                Back to Dashboard
+                Dashboard
               </button>
             </div>
           </div>
+          <div className="mobile-nav">
+            <button
+              type="button"
+              className={`nav-pill ${adminTab === 'tickets' ? 'active' : ''}`}
+              onClick={() => setAdminTab('tickets')}
+            >
+              Tickets
+            </button>
+            <button
+              type="button"
+              className={`nav-pill ${adminTab === 'users' ? 'active' : ''}`}
+              onClick={() => setAdminTab('users')}
+            >
+              Users &amp; Invites
+            </button>
+          </div>
         </header>
-        <main className="main-container" style={{ maxWidth: 920 }}>
-          <AdminPanel />
+        <main className="main-container" style={{ maxWidth: 1120 }}>
+          <AdminPanel activeTab={adminTab} onTabChange={setAdminTab} />
         </main>
       </div>
     );

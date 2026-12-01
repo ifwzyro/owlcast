@@ -43,7 +43,7 @@ const RELEASES = [
       'Optional Discord webhook logging for incoming Direct Messages and direct server pings.',
     items: [
       'Added optional DM Logging Webhook URL field when creating or editing campaigns.',
-      'Forwards incoming DMs (📩 New DM) and direct @user pings (❄️ You Were Pinged) with Jump links.',
+      'Forwards incoming DMs (New DM) and direct @user pings (You Were Pinged) with Jump links.',
       'Automatically ignores @everyone and @here pings and includes a step-by-step Webhook guide popup.',
     ],
   },

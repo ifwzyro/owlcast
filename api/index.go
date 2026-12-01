@@ -3328,18 +3328,6 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 
 			case "grant_access":
 				email := strings.ToLower(strings.TrimSpace(t.Email))
-				pw, err := GenerateRandomPassword(14)
-				if err != nil {
-					errMsg = "Failed to generate password."
-					return
-				}
-				hash, err := HashPassword(pw)
-				if err != nil {
-					errMsg = "Failed to hash password."
-					return
-				}
-				generatedPassword = pw
-
 				expiresAt := ""
 				if body.DurationDays > 0 {
 					expiresAt = time.Now().UTC().Add(time.Duration(body.DurationDays) * 24 * time.Hour).Format(time.RFC3339)
@@ -3361,14 +3349,32 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					}
 				}
 				if existingIdx >= 0 {
-					db.Users[existingIdx].PasswordHash = hash
 					db.Users[existingIdx].Revoked = false
 					db.Users[existingIdx].ExpiresAt = expiresAt
 					db.Users[existingIdx].DailyLimit = dailyLimit
 					db.Users[existingIdx].Plan = plan
 					pub := db.Users[existingIdx].Public()
 					invitedUser = &pub
+
+					t.GrantedPassword = ""
+					note := strings.TrimSpace(body.Reply)
+					if note == "" {
+						note = "Access updated on your existing account!"
+					}
+					t.AdminReply = fmt.Sprintf("%s\nPlan: %s\nUse your existing password to log in.", note, plan)
 				} else {
+					pw, err := GenerateRandomPassword(14)
+					if err != nil {
+						errMsg = "Failed to generate password."
+						return
+					}
+					hash, err := HashPassword(pw)
+					if err != nil {
+						errMsg = "Failed to hash password."
+						return
+					}
+					generatedPassword = pw
+
 					local := strings.Split(email, "@")[0]
 					local = strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(local)
 					name := strings.Title(local) //nolint:staticcheck
@@ -3391,14 +3397,14 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					db.Users = append(db.Users, created)
 					pub := created.Public()
 					invitedUser = &pub
-				}
 
-				t.GrantedPassword = pw
-				note := strings.TrimSpace(body.Reply)
-				if note == "" {
-					note = "Access approved! Use these credentials on the Login page:"
+					t.GrantedPassword = pw
+					note := strings.TrimSpace(body.Reply)
+					if note == "" {
+						note = "Access approved! Use these credentials on the Login page:"
+					}
+					t.AdminReply = fmt.Sprintf("%s\nEmail: %s\nPassword: %s", note, email, pw)
 				}
-				t.AdminReply = fmt.Sprintf("%s\nEmail: %s\nPassword: %s", note, email, pw)
 				t.Status = "approved"
 				t.UpdatedAt = nowStr
 

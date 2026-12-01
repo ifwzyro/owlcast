@@ -8,6 +8,12 @@ import {
   Sparkles,
   Hash,
   Play,
+  Mail,
+  BellRing,
+  Ban,
+  Crown,
+  MessageCircle,
+  PenLine,
 } from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
@@ -279,7 +285,8 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
         {/* DM Logging Feature Showcase */}
         <section className="card card-highlight anim-fade-up">
           <div className="pill-tag" style={{ marginBottom: 10 }}>
-            📩 DM Logging
+            <Mail size={13} />
+            DM Logging
           </div>
           <div
             style={{
@@ -301,9 +308,18 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                 log channel with a one-click Jump link.
               </p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <span className="stat-chip">📩 New DMs</span>
-                <span className="stat-chip">❄️ Direct Server Pings</span>
-                <span className="stat-chip">🚫 Ignores @everyone / @here</span>
+                <span className="stat-chip">
+                  <Mail size={12} color="#60a5fa" />
+                  New DMs
+                </span>
+                <span className="stat-chip">
+                  <BellRing size={12} color="#93c5fd" />
+                  Direct Server Pings
+                </span>
+                <span className="stat-chip">
+                  <Ban size={12} color="#f87171" />
+                  Ignores @everyone / @here
+                </span>
               </div>
             </div>
 
@@ -323,8 +339,9 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                   lineHeight: 1.55,
                 }}
               >
-                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
-                  ❄️ You Were Pinged
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <BellRing size={14} color="#93c5fd" />
+                  You Were Pinged
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
                   <strong>Server:</strong> <span className="mono">Zero&apos;s Server</span> ·{' '}
@@ -360,8 +377,9 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                   lineHeight: 1.55,
                 }}
               >
-                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4 }}>
-                  📩 New DM
+                <div style={{ fontWeight: 700, fontSize: 14, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Mail size={14} color="#60a5fa" />
+                  New DM
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
                   <strong>Server:</strong> <span className="mono">Direct Message</span> ·{' '}
@@ -396,7 +414,8 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
           }}
         >
           <div className="pill-tag" style={{ marginBottom: 10, color: '#fbbf24', borderColor: 'rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.12)' }}>
-            ✨ Premium Feature · Only $4.99 / 2 Weeks (~35¢/day)
+            <Crown size={13} />
+            Premium Feature · Only $4.99 / 2 Weeks (~35¢/day)
           </div>
           <div
             style={{
@@ -416,9 +435,18 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                 and sends your custom reply with a per-user cooldown so it never loops.
               </p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-                <span className="stat-chip">💬 DM-Only Replies</span>
-                <span className="stat-chip">⏱️ Per-User Cooldown</span>
-                <span className="stat-chip">✍️ Custom Message</span>
+                <span className="stat-chip">
+                  <MessageCircle size={12} color="#fbbf24" />
+                  DM-Only Replies
+                </span>
+                <span className="stat-chip">
+                  <Clock size={12} color="#60a5fa" />
+                  Per-User Cooldown
+                </span>
+                <span className="stat-chip">
+                  <PenLine size={12} color="#4ade80" />
+                  Custom Message
+                </span>
               </div>
               <button
                 type="button"

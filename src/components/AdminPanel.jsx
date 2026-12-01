@@ -17,6 +17,7 @@ import {
   MessageSquare,
   CheckCircle2,
   XCircle,
+  Crown,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -32,8 +33,13 @@ function formatExpiry(expiresAt) {
   return hours > 0 ? `Expires in ${hours}h` : `Expires in ${mins}m`;
 }
 
-export function AdminPanel() {
-  const [adminTab, setAdminTab] = useState('tickets'); // 'tickets' | 'users'
+const QUICK_REPLIES = [
+  'Approved! Use the credentials above on the Login page.',
+  'Please share your Discord server use-case so we can review your request.',
+  'Your invite duration has been extended. Refresh and sign in again.',
+];
+
+export function AdminPanel({ activeTab = 'tickets' }) {
   const [users, setUsers] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [adminIp, setAdminIp] = useState('');
@@ -46,21 +52,25 @@ export function AdminPanel() {
   const [customDays, setCustomDays] = useState('14');
   const [dailyLimit, setDailyLimit] = useState('0');
 
-  // Filters & inline editors
+  // User filters & inline editor
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
-  const [ticketFilter, setTicketFilter] = useState('all'); // all | open | replied | approved | closed
   const [editingLimitId, setEditingLimitId] = useState(null);
   const [editingLimitVal, setEditingLimitVal] = useState('0');
 
-  // Ticket reply / grant state
-  const [activeTicketId, setActiveTicketId] = useState(null);
+  // Ticket workspace state
+  const [ticketSearch, setTicketSearch] = useState('');
+  const [ticketCategory, setTicketCategory] = useState('all'); // all | access | support
+  const [ticketFilter, setTicketFilter] = useState('all'); // all | open | replied | approved | closed
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [focusedTicketId, setFocusedTicketId] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [grantDays, setGrantDays] = useState('14');
   const [grantLimit, setGrantLimit] = useState('0');
   const [grantPlan, setGrantPlan] = useState('INVITED');
 
   const [loading, setLoading] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
   const [issuedCreds, setIssuedCreds] = useState(null);
@@ -74,9 +84,14 @@ export function AdminPanel() {
   const loadAll = useCallback(async () => {
     try {
       const [uRes, tRes] = await Promise.all([api.adminListUsers(), api.adminListTickets()]);
+      const tList = tRes.tickets || [];
       setUsers(uRes.users || []);
       setAdminIp(uRes.adminIp || '');
-      setTickets(tRes.tickets || []);
+      setTickets(tList);
+      setFocusedTicketId((cur) => {
+        if (cur && tList.some((x) => x.id === cur)) return cur;
+        return tList[0]?.id || null;
+      });
     } catch (err) {
       setError(err.message);
     }
@@ -207,7 +222,6 @@ export function AdminPanel() {
     setError('');
     try {
       await api.adminUpdateTicket(ticket.id, { action: 'reply', reply: replyText });
-      setActiveTicketId(null);
       setReplyText('');
       loadAll();
       showToast(`Replied to ${ticket.id}`);
@@ -228,19 +242,23 @@ export function AdminPanel() {
         plan: grantPlan,
         reply: replyText,
       });
-      setIssuedCreds({
-        email: res.user.email,
-        password: res.generatedPassword,
-        boundIp: res.user.boundIp || 'Any IP (session IP-bound)',
-        expires: res.user.expiresAt
-          ? `${days} day(s) (${new Date(res.user.expiresAt).toLocaleString()})`
-          : 'Lifetime (Never expires)',
-        limit: lim > 0 ? `${lim} / day` : 'Unlimited (∞)',
-      });
-      setActiveTicketId(null);
+      if (res.generatedPassword) {
+        setIssuedCreds({
+          email: res.user.email,
+          password: res.generatedPassword,
+          boundIp: res.user.boundIp || 'Any IP (session IP-bound)',
+          expires: res.user.expiresAt
+            ? `${days} day(s) (${new Date(res.user.expiresAt).toLocaleString()})`
+            : 'Lifetime (Never expires)',
+          limit: lim > 0 ? `${lim} / day` : 'Unlimited (∞)',
+        });
+        showToast(`Approved & generated invite for ${ticket.email}`);
+      } else {
+        setIssuedCreds(null);
+        showToast(`Updated access for existing user ${ticket.email} (kept current password)`);
+      }
       setReplyText('');
       loadAll();
-      showToast(`Approved & generated invite for ${ticket.email}`);
     } catch (err) {
       setError(err.message);
     }
@@ -261,11 +279,44 @@ export function AdminPanel() {
     setError('');
     try {
       await api.adminDeleteTicket(ticket.id);
+      setSelectedIds((prev) => prev.filter((id) => id !== ticket.id));
       loadAll();
       showToast(`Deleted ${ticket.id}`);
     } catch (err) {
       setError(err.message);
     }
+  }
+
+  async function handleBulkClose() {
+    if (selectedIds.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(
+        selectedIds.map((id) => api.adminUpdateTicket(id, { action: 'close' }).catch(() => {}))
+      );
+      showToast(`Closed ${selectedIds.length} ticket(s)`);
+      setSelectedIds([]);
+      loadAll();
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIds.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      await Promise.all(selectedIds.map((id) => api.adminDeleteTicket(id).catch(() => {})));
+      showToast(`Deleted ${selectedIds.length} ticket(s)`);
+      setSelectedIds([]);
+      loadAll();
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function toggleSelect(id) {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   }
 
   function copyCreds() {
@@ -297,12 +348,36 @@ export function AdminPanel() {
   });
 
   const filteredTickets = tickets.filter((t) => {
-    if (ticketFilter === 'all') return true;
-    return t.status === ticketFilter;
+    if (ticketFilter !== 'all' && t.status !== ticketFilter) return false;
+    if (ticketCategory !== 'all' && t.category !== ticketCategory) return false;
+    const q = ticketSearch.trim().toLowerCase();
+    if (
+      q &&
+      !t.id.toLowerCase().includes(q) &&
+      !t.email.toLowerCase().includes(q) &&
+      !t.subject.toLowerCase().includes(q)
+    ) {
+      return false;
+    }
+    return true;
   });
 
+  const activeTicket =
+    filteredTickets.find((t) => t.id === focusedTicketId) || filteredTickets[0] || null;
+
+  const allVisibleSelected =
+    filteredTickets.length > 0 && filteredTickets.every((t) => selectedIds.includes(t.id));
+
+  function toggleSelectAll() {
+    if (allVisibleSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(filteredTickets.map((t) => t.id));
+    }
+  }
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       {toast && (
         <div
           style={{
@@ -318,62 +393,6 @@ export function AdminPanel() {
           {toast}
         </div>
       )}
-
-      {/* Admin Header */}
-      <section className="card card-highlight anim-fade-up">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
-          <div>
-            <div className="pill-tag">
-              <Lock size={12} />
-              Email &amp; IP Bound Admin Console
-            </div>
-            <h2 className="card-title" style={{ fontSize: 22 }}>
-              Admin Vault
-            </h2>
-            <p className="card-subtitle">
-              Locked to <span className="mono">altzyroop@gmail.com</span> · Verified IP:{' '}
-              <span className="mono" style={{ color: '#93c5fd' }}>
-                {adminIp || '—'}
-              </span>
-            </p>
-          </div>
-
-          <div className="segmented" style={{ width: 'auto' }}>
-            <button
-              type="button"
-              className={`segmented-btn ${adminTab === 'tickets' ? 'active' : ''}`}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px' }}
-              onClick={() => setAdminTab('tickets')}
-            >
-              <Ticket size={14} />
-              Tickets
-              {openTicketsCount > 0 && (
-                <span
-                  style={{
-                    background: '#3b82f6',
-                    color: '#fff',
-                    fontSize: 11,
-                    fontWeight: 700,
-                    padding: '1px 7px',
-                    borderRadius: 999,
-                  }}
-                >
-                  {openTicketsCount}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              className={`segmented-btn ${adminTab === 'users' ? 'active' : ''}`}
-              style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px' }}
-              onClick={() => setAdminTab('users')}
-            >
-              <Users size={14} />
-              Users ({invitedUsers.length})
-            </button>
-          </div>
-        </div>
-      </section>
 
       {/* KPI Strip */}
       <section
@@ -413,13 +432,15 @@ export function AdminPanel() {
         <div className="card" style={{ padding: '16px 20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
             <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-              Vault Mode
+              Verified Admin IP
             </span>
-            <InfinityIcon size={15} color="#818cf8" />
+            <Lock size={15} color="#818cf8" />
           </div>
-          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 4 }}>Invite-Only</div>
+          <div className="mono" style={{ fontSize: 16, fontWeight: 700, marginTop: 6, color: '#93c5fd' }}>
+            {adminIp || '—'}
+          </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-            Auto-expiry &amp; IP lock enabled
+            altzyroop@gmail.com
           </div>
         </div>
       </section>
@@ -460,215 +481,437 @@ export function AdminPanel() {
         </div>
       )}
 
-      {adminTab === 'tickets' && (
-        <section className="card anim-fade-up">
-          <div className="card-header" style={{ flexWrap: 'wrap' }}>
-            <div>
-              <h3 className="card-title">Access &amp; Support Tickets ({filteredTickets.length})</h3>
-              <p className="card-subtitle">
-                Review access requests, reply to support questions, or grant access in 1 click.
-              </p>
+      {activeTab === 'tickets' && (
+        <section className="card anim-fade-up" style={{ padding: '20px' }}>
+          {/* Toolbar */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+              marginBottom: 14,
+            }}
+          >
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div style={{ position: 'relative' }}>
+                <Search
+                  size={14}
+                  color="#71717a"
+                  style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+                />
+                <input
+                  type="text"
+                  className="input"
+                  placeholder="Search ID, email, subject…"
+                  value={ticketSearch}
+                  onChange={(e) => setTicketSearch(e.target.value)}
+                  style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7, width: 220 }}
+                />
+              </div>
+
+              <select
+                className="select"
+                style={{ width: 'auto', padding: '7px 10px', fontSize: 12.5 }}
+                value={ticketCategory}
+                onChange={(e) => setTicketCategory(e.target.value)}
+              >
+                <option value="all">All Types</option>
+                <option value="access">Ask Access</option>
+                <option value="support">Support</option>
+              </select>
             </div>
 
             <div className="segmented" style={{ width: 'auto' }}>
-              {['all', 'open', 'replied', 'approved', 'closed'].map((f) => (
+              {[
+                { k: 'all', label: `All (${tickets.length})` },
+                { k: 'open', label: `Open (${openTicketsCount})` },
+                { k: 'replied', label: 'Replied' },
+                { k: 'approved', label: 'Approved' },
+                { k: 'closed', label: 'Closed' },
+              ].map((f) => (
                 <button
-                  key={f}
+                  key={f.k}
                   type="button"
-                  className={`segmented-btn ${ticketFilter === f ? 'active' : ''}`}
+                  className={`segmented-btn ${ticketFilter === f.k ? 'active' : ''}`}
                   style={{ padding: '5px 10px', fontSize: 12 }}
-                  onClick={() => setTicketFilter(f)}
+                  onClick={() => setTicketFilter(f.k)}
                 >
-                  {f.charAt(0).toUpperCase() + f.slice(1)}
+                  {f.label}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className="campaign-list">
-            {filteredTickets.length === 0 ? (
-              <div className="empty-box">No tickets in this view.</div>
-            ) : (
-              filteredTickets.map((t) => {
-                const isExpanded = activeTicketId === t.id;
-                return (
-                  <div key={t.id} className="campaign-item">
-                    <div className="campaign-top">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {/* Multi-Ticket Bulk Action Bar */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: '8px 12px',
+              borderRadius: 8,
+              background: selectedIds.length > 0 ? 'rgba(59, 130, 246, 0.1)' : '#0e0e13',
+              border: selectedIds.length > 0 ? '1px solid rgba(59, 130, 246, 0.35)' : '1px solid #1f1f27',
+              marginBottom: 14,
+              fontSize: 12.5,
+            }}
+          >
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleSelectAll}
+              />
+              <span>
+                {selectedIds.length > 0
+                  ? `${selectedIds.length} ticket(s) selected`
+                  : 'Select all visible tickets'}
+              </span>
+            </label>
+
+            {selectedIds.length > 0 && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={bulkBusy}
+                  onClick={handleBulkClose}
+                >
+                  <XCircle size={13} /> Close Selected
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={bulkBusy}
+                  onClick={handleBulkDelete}
+                >
+                  <Trash2 size={13} /> Delete Selected
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSelectedIds([])}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Split-Pane Ticket Workspace */}
+          {filteredTickets.length === 0 ? (
+            <div className="empty-box">No tickets match your current filters.</div>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                gap: 16,
+                alignItems: 'start',
+              }}
+            >
+              {/* Left Queue */}
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  maxHeight: 540,
+                  overflowY: 'auto',
+                  paddingRight: 2,
+                }}
+              >
+                {filteredTickets.map((t) => {
+                  const isFocused = activeTicket?.id === t.id;
+                  const isChecked = selectedIds.includes(t.id);
+                  return (
+                    <div
+                      key={t.id}
+                      onClick={() => {
+                        setFocusedTicketId(t.id);
+                        setReplyText(t.adminReply || '');
+                      }}
+                      style={{
+                        padding: '12px 13px',
+                        borderRadius: 10,
+                        cursor: 'pointer',
+                        background: isFocused ? 'rgba(59, 130, 246, 0.1)' : '#141419',
+                        border: isFocused
+                          ? '1px solid rgba(59, 130, 246, 0.5)'
+                          : '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: 10,
+                        transition: 'border-color 0.15s ease',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleSelect(t.id)}
+                        style={{ marginTop: 4 }}
+                      />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                          <span className="mono" style={{ fontSize: 11.5, color: '#93c5fd', fontWeight: 600 }}>
+                            {t.id}
+                          </span>
+                          <span
+                            className={`status-dot ${
+                              t.status === 'approved'
+                                ? 'status-active'
+                                : t.status === 'open'
+                                  ? 'status-paused'
+                                  : 'status-idle'
+                            }`}
+                            style={{ fontSize: 10.5 }}
+                          >
+                            {t.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            fontWeight: 600,
+                            fontSize: 13.5,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {t.subject}
+                        </div>
+                        <div
+                          className="mono"
+                          style={{
+                            fontSize: 11.5,
+                            color: 'var(--text-muted)',
+                            marginTop: 2,
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                          }}
+                        >
+                          {t.email}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Right Active Ticket Inspector */}
+              {activeTicket && (
+                <div
+                  style={{
+                    padding: '18px',
+                    borderRadius: 12,
+                    background: '#121217',
+                    border: '1px solid #252530',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 14,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
                         <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
-                          {t.id}
+                          {activeTicket.id}
                         </span>
                         <span className="pill-tag" style={{ marginBottom: 0 }}>
-                          {t.category === 'support' ? 'Support' : 'Ask Access'}
+                          {activeTicket.category === 'support' ? 'Support' : 'Ask Access'}
                         </span>
                         <span
                           className={`status-dot ${
-                            t.status === 'approved'
+                            activeTicket.status === 'approved'
                               ? 'status-active'
-                              : t.status === 'open'
+                              : activeTicket.status === 'open'
                                 ? 'status-paused'
                                 : 'status-idle'
                           }`}
                         >
-                          {t.status.toUpperCase()}
-                        </span>
-                        <strong style={{ fontSize: 14.5 }}>{t.subject}</strong>
-                        <span className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {t.email}
+                          {activeTicket.status.toUpperCase()}
                         </span>
                       </div>
-
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          onClick={() => {
-                            if (isExpanded) {
-                              setActiveTicketId(null);
-                            } else {
-                              setActiveTicketId(t.id);
-                              setReplyText(t.adminReply || '');
-                            }
-                          }}
-                        >
-                          <MessageSquare size={13} />
-                          {isExpanded ? 'Close Editor' : 'Reply / Grant'}
-                        </button>
-                        {t.status !== 'closed' && (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => handleCloseTicket(t)}
-                            title="Mark closed"
-                          >
-                            <XCircle size={13} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          onClick={() => handleDeleteTicket(t)}
-                          title="Delete ticket"
-                        >
-                          <Trash2 size={13} />
-                        </button>
+                      <h3 style={{ margin: 0, fontSize: 17 }}>{activeTicket.subject}</h3>
+                      <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                        From: {activeTicket.email} · {new Date(activeTicket.createdAt).toLocaleString()}
                       </div>
                     </div>
 
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {activeTicket.status !== 'closed' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => handleCloseTicket(activeTicket)}
+                        >
+                          <XCircle size={13} /> Close
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => handleDeleteTicket(activeTicket)}
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 9,
+                      background: '#0b0b0f',
+                      border: '1px solid #20202a',
+                      fontSize: 13.5,
+                      color: '#e4e4e7',
+                      whiteSpace: 'pre-wrap',
+                      wordBreak: 'break-word',
+                      lineHeight: 1.55,
+                    }}
+                  >
+                    {activeTicket.message}
+                  </div>
+
+                  {activeTicket.adminReply && (
                     <div
                       style={{
                         padding: '10px 12px',
-                        borderRadius: 8,
-                        background: '#0e0e13',
-                        border: '1px solid #202029',
-                        fontSize: 13,
-                        color: 'var(--text-secondary)',
+                        borderRadius: 9,
+                        background: 'rgba(59, 130, 246, 0.09)',
+                        border: '1px solid rgba(59, 130, 246, 0.28)',
+                        fontSize: 12.5,
+                        color: '#bfdbfe',
                         whiteSpace: 'pre-wrap',
-                        wordBreak: 'break-word',
                       }}
                     >
-                      {t.message}
+                      <strong>Last Reply:</strong>
+                      <div style={{ marginTop: 4 }}>{activeTicket.adminReply}</div>
+                    </div>
+                  )}
+
+                  {/* Quick-Reply Chips */}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {QUICK_REPLIES.map((qr, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: 11.5, padding: '4px 9px' }}
+                        onClick={() => setReplyText(qr)}
+                      >
+                        Quick Reply #{idx + 1}
+                      </button>
+                    ))}
+                  </div>
+
+                  <textarea
+                    className="textarea"
+                    placeholder="Write your reply (visible on /tickets)..."
+                    value={replyText}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    style={{ minHeight: 76 }}
+                  />
+
+                  <div
+                    style={{
+                      padding: '12px',
+                      borderRadius: 10,
+                      background: '#0d0d12',
+                      border: '1px solid #20202a',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                      Grant Access Settings (auto-generates password &amp; attaches to ticket)
+                    </div>
+                    <div className="form-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
+                      <div>
+                        <label style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                          Plan
+                        </label>
+                        <select
+                          className="select"
+                          style={{ padding: '7px 10px', fontSize: 12.5 }}
+                          value={grantPlan}
+                          onChange={(e) => {
+                            setGrantPlan(e.target.value);
+                            if (e.target.value === 'PREMIUM') setGrantDays('14');
+                          }}
+                        >
+                          <option value="INVITED">Standard</option>
+                          <option value="PREMIUM">Premium ($4.99/2w)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                          Duration
+                        </label>
+                        <select
+                          className="select"
+                          style={{ padding: '7px 10px', fontSize: 12.5 }}
+                          value={grantDays}
+                          onChange={(e) => setGrantDays(e.target.value)}
+                        >
+                          <option value="1">1 Day</option>
+                          <option value="7">7 Days</option>
+                          <option value="14">14 Days (2w)</option>
+                          <option value="30">30 Days</option>
+                          <option value="0">Lifetime</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                          Daily Limit (0 = ∞)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          className="input"
+                          style={{ padding: '7px 10px', fontSize: 12.5 }}
+                          value={grantLimit}
+                          onChange={(e) => setGrantLimit(e.target.value)}
+                        />
+                      </div>
                     </div>
 
-                    {t.adminReply && (
-                      <div
-                        style={{
-                          padding: '8px 12px',
-                          borderRadius: 8,
-                          background: 'rgba(59, 130, 246, 0.08)',
-                          border: '1px solid rgba(59, 130, 246, 0.25)',
-                          fontSize: 12.5,
-                          color: '#bfdbfe',
-                        }}
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleTicketReply(activeTicket)}
                       >
-                        <strong>Your Reply:</strong> {t.adminReply}
-                      </div>
-                    )}
-
-                    {isExpanded && (
-                      <div
-                        style={{
-                          paddingTop: 10,
-                          borderTop: '1px solid var(--border-subtle)',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: 10,
-                        }}
+                        <MessageSquare size={13} />
+                        Send Reply Only
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ flex: 1 }}
+                        onClick={() => handleGrantFromTicket(activeTicket)}
                       >
-                        <textarea
-                          className="textarea"
-                          placeholder="Write your reply (visible when the user checks their Ticket ID)..."
-                          value={replyText}
-                          onChange={(e) => setReplyText(e.target.value)}
-                          style={{ minHeight: 72 }}
-                        />
-
-                        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => handleTicketReply(t)}
-                          >
-                            <MessageSquare size={13} />
-                            Send Reply Only
-                          </button>
-
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <select
-                              className="select"
-                              style={{ width: 'auto', padding: '6px 10px', fontSize: 12.5 }}
-                              value={grantPlan}
-                              onChange={(e) => {
-                                setGrantPlan(e.target.value);
-                                if (e.target.value === 'PREMIUM') setGrantDays('14');
-                              }}
-                            >
-                              <option value="INVITED">Standard</option>
-                              <option value="PREMIUM">Premium ($4.99/2w)</option>
-                            </select>
-                            <select
-                              className="select"
-                              style={{ width: 'auto', padding: '6px 10px', fontSize: 12.5 }}
-                              value={grantDays}
-                              onChange={(e) => setGrantDays(e.target.value)}
-                            >
-                              <option value="1">1 Day</option>
-                              <option value="7">7 Days</option>
-                              <option value="14">14 Days (2w)</option>
-                              <option value="30">30 Days</option>
-                              <option value="0">Lifetime</option>
-                            </select>
-                            <input
-                              type="number"
-                              min={0}
-                              className="input"
-                              style={{ width: 95, padding: '6px 10px', fontSize: 12.5 }}
-                              value={grantLimit}
-                              onChange={(e) => setGrantLimit(e.target.value)}
-                              title="Daily limit (0 = Unlimited)"
-                              placeholder="0 = ∞"
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              onClick={() => handleGrantFromTicket(t)}
-                            >
-                              <CheckCircle2 size={13} />
-                              Approve &amp; Grant Access
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                        <CheckCircle2 size={13} />
+                        Approve &amp; Grant Access
+                      </button>
+                    </div>
                   </div>
-                );
-              })
-            )}
-          </div>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
-      {adminTab === 'users' && (
+      {activeTab === 'users' && (
         <>
           <section className="card anim-fade-up">
             <h3 className="card-title" style={{ marginBottom: 14 }}>
@@ -839,7 +1082,16 @@ export function AdminPanel() {
                           <span
                             className={`status-dot ${isAdmin ? 'status-active' : u.plan === 'PREMIUM' ? 'status-paused' : 'status-idle'}`}
                           >
-                            {isAdmin ? 'ADMIN' : u.plan === 'PREMIUM' ? '✨ PREMIUM' : 'INVITED'}
+                            {isAdmin ? (
+                              'ADMIN'
+                            ) : u.plan === 'PREMIUM' ? (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <Crown size={11} />
+                                PREMIUM
+                              </span>
+                            ) : (
+                              'INVITED'
+                            )}
                           </span>
                           {u.revoked && <span className="status-dot status-error">Revoked</span>}
                           {!isAdmin && (
@@ -906,7 +1158,14 @@ export function AdminPanel() {
                                 handleSetPlan(u, u.plan === 'PREMIUM' ? 'INVITED' : 'PREMIUM')
                               }
                             >
-                              {u.plan === 'PREMIUM' ? 'Set Standard' : '✨ Premium'}
+                              {u.plan === 'PREMIUM' ? (
+                                'Set Standard'
+                              ) : (
+                                <>
+                                  <Crown size={12} color="#fbbf24" />
+                                  Premium
+                                </>
+                              )}
                             </button>
                             <button
                               type="button"
