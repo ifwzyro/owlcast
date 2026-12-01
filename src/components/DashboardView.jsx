@@ -7,13 +7,15 @@ import {
   LogOut,
   Activity,
   Send,
-  ShieldCheck,
   Clock,
   Hash,
   Globe,
   ChevronRight,
   Check,
   Sparkles,
+  RefreshCw,
+  Pencil,
+  Zap,
 } from 'lucide-react';
 import { api, clearStoredAuth, setStoredAuth, getStoredAuth } from '../api.js';
 import { LANGUAGES, t } from '../i18n.js';
@@ -31,7 +33,25 @@ function formatRelativeNext(iso) {
   return `${min}m ${rem}s`;
 }
 
-function getResetCountdown() {
+function NextRunBadge({ iso }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <span style={{ color: '#818cf8', fontWeight: 500 }}>
+      Next: {formatRelativeNext(iso)}
+    </span>
+  );
+}
+
+function ResetCountdown({ label }) {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
   const now = new Date();
   const midnight = new Date(now);
   midnight.setHours(24, 0, 0, 0);
@@ -39,7 +59,11 @@ function getResetCountdown() {
   const h = String(Math.floor(diff / 3600)).padStart(2, '0');
   const m = String(Math.floor((diff % 3600) / 60)).padStart(2, '0');
   const s = String(diff % 60).padStart(2, '0');
-  return `${h}:${m}:${s}`;
+  return (
+    <span className="plan-badge mono">
+      {label} {h}:{m}:{s}
+    </span>
+  );
 }
 
 export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
@@ -55,22 +79,25 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [dailySent, setDailySent] = useState(0);
   const [logs, setLogs] = useState([]);
   const [showAddAccount, setShowAddAccount] = useState(false);
+  const [editingCampaign, setEditingCampaign] = useState(null);
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
   const [dismissOnboarding, setDismissOnboarding] = useState(false);
-  const [, setTick] = useState(0);
+  const [busyId, setBusyId] = useState(null);
+  const [toast, setToast] = useState('');
+
+  const showToast = useCallback((msg) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3000);
+  }, []);
 
   const loadAll = useCallback(async () => {
     try {
-      const [accRes, campRes, logRes] = await Promise.all([
-        api.getAccounts(),
-        api.getCampaigns(),
-        api.getLogs(),
-      ]);
-      setAccounts(accRes.accounts || []);
-      setCampaigns(campRes.campaigns || []);
-      setTotalSent(campRes.totalSent || 0);
-      setDailySent(campRes.dailySent || 0);
-      setLogs(logRes.logs || []);
+      const res = await api.getDashboard();
+      setAccounts(res.accounts || []);
+      setCampaigns(res.campaigns || []);
+      setTotalSent(res.totalSent || 0);
+      setDailySent(res.dailySent || 0);
+      setLogs(res.logs || []);
     } catch (err) {
       if (err.message.includes('Unauthorized')) {
         clearStoredAuth();
@@ -81,12 +108,8 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
 
   useEffect(() => {
     loadAll();
-    const poll = setInterval(loadAll, 2500);
-    const uiTick = setInterval(() => setTick((x) => x + 1), 1000);
-    return () => {
-      clearInterval(poll);
-      clearInterval(uiTick);
-    };
+    const poll = setInterval(loadAll, 4000);
+    return () => clearInterval(poll);
   }, [loadAll]);
 
   useEffect(() => {
@@ -113,35 +136,102 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
         onUserUpdate(res.user);
       }
     } catch {
-      // keep local language selection even if offline
+      // keep local language selection
     }
   }
 
   async function handleToggleCampaign(campaign) {
+    if (busyId) return;
     const nextStatus = campaign.status === 'running' ? 'paused' : 'running';
+    setBusyId(campaign.id);
+    setCampaigns((prev) =>
+      prev.map((c) => (c.id === campaign.id ? { ...c, status: nextStatus } : c))
+    );
     try {
       await api.updateCampaign(campaign.id, { status: nextStatus });
-      loadAll();
+      await loadAll();
+      showToast(nextStatus === 'running' ? `Started "${campaign.name}"` : `Paused "${campaign.name}"`);
     } catch (err) {
-      alert(err.message);
+      await loadAll();
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleRunNow(campaign) {
+    if (busyId) return;
+    setBusyId(campaign.id);
+    try {
+      await api.runCampaignNow(campaign.id);
+      showToast(`Triggered immediate send for "${campaign.name}"`);
+      setTimeout(loadAll, 1500);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function handleDeleteCampaign(id) {
+    if (busyId) return;
+    setBusyId(id);
+    setCampaigns((prev) => prev.filter((c) => c.id !== id));
     try {
       await api.deleteCampaign(id);
-      loadAll();
+      await loadAll();
+      showToast('Campaign deleted');
     } catch (err) {
-      alert(err.message);
+      await loadAll();
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleVerifyAccount(id) {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const res = await api.verifyAccount(id);
+      await loadAll();
+      showToast(res.error ? `Token check: ${res.error}` : 'Discord account verified');
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
     }
   }
 
   async function handleDeleteAccount(id) {
+    if (busyId) return;
+    setBusyId(id);
+    setAccounts((prev) => prev.filter((a) => a.id !== id));
     try {
       await api.deleteAccount(id);
-      loadAll();
+      await loadAll();
+      showToast('Discord account removed');
     } catch (err) {
-      alert(err.message);
+      await loadAll();
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleClearLogs() {
+    if (busyId) return;
+    setBusyId('clear-logs');
+    setLogs([]);
+    try {
+      await api.clearLogs();
+      await loadAll();
+      showToast('Activity logs cleared');
+    } catch (err) {
+      await loadAll();
+      showToast(err.message);
+    } finally {
+      setBusyId(null);
     }
   }
 
@@ -160,7 +250,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
         <div className="navbar-inner">
           <div className="nav-left">
             <a
-              href="#dashboard"
+              href="/dashboard"
               className="brand"
               onClick={(e) => {
                 e.preventDefault();
@@ -265,6 +355,22 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       </header>
 
       <main className="main-container">
+        {toast && (
+          <div
+            style={{
+              padding: '10px 14px',
+              borderRadius: 9,
+              background: 'rgba(59, 130, 246, 0.14)',
+              border: '1px solid rgba(59, 130, 246, 0.35)',
+              color: '#93c5fd',
+              fontSize: 13,
+              fontWeight: 500,
+            }}
+          >
+            {toast}
+          </div>
+        )}
+
         {activeTab === 'dashboard' && (
           <>
             {!dismissOnboarding && !setupComplete && (
@@ -372,7 +478,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <span
                           className={`status-dot ${
                             acc.status === 'active'
@@ -391,6 +497,16 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                         <button
                           type="button"
                           className="icon-btn"
+                          disabled={busyId === acc.id}
+                          onClick={() => handleVerifyAccount(acc.id)}
+                          title="Re-verify Discord token"
+                        >
+                          <RefreshCw size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          disabled={busyId === acc.id}
                           onClick={() => handleDeleteAccount(acc.id)}
                           title="Remove account"
                         >
@@ -430,7 +546,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                     return (
                       <div key={camp.id} className="campaign-item">
                         <div className="campaign-top">
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                             <strong style={{ fontSize: 15 }}>{camp.name}</strong>
                             <span
                               className={`status-dot ${
@@ -454,10 +570,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                             )}
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                             <button
                               type="button"
                               className={`btn btn-sm ${isRunning ? 'btn-secondary' : 'btn-primary'}`}
+                              disabled={busyId === camp.id}
                               onClick={() => handleToggleCampaign(camp)}
                             >
                               {isRunning ? (
@@ -472,8 +589,28 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                             </button>
                             <button
                               type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={busyId === camp.id}
+                              onClick={() => handleRunNow(camp)}
+                              title="Send 1 run immediately"
+                            >
+                              <Zap size={13} color="#fbbf24" />
+                              Run Now
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => setEditingCampaign(camp)}
+                              title="Edit campaign"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                            <button
+                              type="button"
                               className="btn btn-danger btn-sm"
+                              disabled={busyId === camp.id}
                               onClick={() => handleDeleteCampaign(camp.id)}
+                              title="Delete campaign"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -499,11 +636,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                             <span className="mono">{camp.targetChannels.join(', ')}</span>
                           </div>
 
-                          {isRunning && camp.nextRunAt && (
-                            <span style={{ color: '#818cf8', fontWeight: 500 }}>
-                              Next: {formatRelativeNext(camp.nextRunAt)}
-                            </span>
-                          )}
+                          {isRunning && camp.nextRunAt && <NextRunBadge iso={camp.nextRunAt} />}
                         </div>
 
                         {camp.lastError && (
@@ -531,9 +664,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             <section className="card">
               <div className="card-header" style={{ marginBottom: 4 }}>
                 <h2 className="card-title">{t(lang, 'dailyUsage')}</h2>
-                <span className="plan-badge mono">
-                  {t(lang, 'resetsIn')} {getResetCountdown()}
-                </span>
+                <ResetCountdown label={t(lang, 'resetsIn')} />
               </div>
               <div
                 style={{
@@ -567,6 +698,17 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   Real-time delivery history, rate-limit backoffs, and channel statuses.
                 </p>
               </div>
+              {logs.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  disabled={busyId === 'clear-logs'}
+                  onClick={handleClearLogs}
+                >
+                  <Trash2 size={13} />
+                  Clear Logs
+                </button>
+              )}
             </div>
 
             {logs.length === 0 ? (
@@ -618,15 +760,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               Go Arcane Account Protection Engine
             </h2>
             <p className="card-subtitle" style={{ marginBottom: 18 }}>
-              Built-in Go safeguards so continuous campaigns do not trigger spam locks or bans.
+              Live status of all Go safety guards protecting your {accounts.length} connected
+              account(s) and {campaigns.length} campaign(s).
             </p>
             <div style={{ display: 'grid', gap: 12 }}>
               <div className="account-item">
                 <div>
                   <div className="account-name">AES-256-GCM Token Encryption at Rest</div>
                   <div className="account-sub">
-                    Discord tokens are encrypted with a server-side 256-bit key before writing to
-                    disk.
+                    Discord tokens are encrypted with a 256-bit key before Neon / disk storage.
                   </div>
                 </div>
                 <span className="status-dot status-active">Active</span>
@@ -719,14 +861,27 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       </footer>
 
       {showAddAccount && (
-        <AddAccountModal onClose={() => setShowAddAccount(false)} onAdded={() => loadAll()} />
+        <AddAccountModal
+          onClose={() => setShowAddAccount(false)}
+          onAdded={() => {
+            loadAll();
+            showToast('Discord account connected');
+          }}
+        />
       )}
 
-      {showCreateCampaign && (
+      {(showCreateCampaign || editingCampaign) && (
         <CreateCampaignModal
           accounts={accounts}
-          onClose={() => setShowCreateCampaign(false)}
-          onCreated={() => loadAll()}
+          initialCampaign={editingCampaign}
+          onClose={() => {
+            setShowCreateCampaign(false);
+            setEditingCampaign(null);
+          }}
+          onCreated={() => {
+            loadAll();
+            showToast(editingCampaign ? 'Campaign updated' : 'Campaign created & started');
+          }}
         />
       )}
     </div>

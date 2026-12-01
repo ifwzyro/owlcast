@@ -2,25 +2,37 @@ import React, { useState } from 'react';
 import { X, ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { api } from '../api.js';
 
-export function CreateCampaignModal({ accounts, onClose, onCreated }) {
-  const [name, setName] = useState('');
-  const [accountId, setAccountId] = useState(accounts[0]?.id || '');
-  const [deliveryMode, setDeliveryMode] = useState('message');
-  const [contentMode, setContentMode] = useState('rotation');
-  const [messages, setMessages] = useState(['']);
-  const [delayValue, setDelayValue] = useState(1);
-  const [delayUnit, setDelayUnit] = useState('minutes');
-  const [dailyWindowEnabled, setDailyWindowEnabled] = useState(false);
-  const [windowStart, setWindowStart] = useState('09:00');
-  const [windowEnd, setWindowEnd] = useState('22:00');
-  const [channelsText, setChannelsText] = useState('');
+export function CreateCampaignModal({ accounts, initialCampaign = null, onClose, onCreated }) {
+  const isEdit = Boolean(initialCampaign);
 
-  // Account safety / Advanced settings
+  const [name, setName] = useState(initialCampaign?.name || '');
+  const [accountId, setAccountId] = useState(
+    initialCampaign?.accountId || accounts[0]?.id || ''
+  );
+  const [contentMode, setContentMode] = useState(initialCampaign?.contentMode || 'rotation');
+  const [messages, setMessages] = useState(
+    initialCampaign?.messages?.length ? initialCampaign.messages : ['']
+  );
+  const [delayValue, setDelayValue] = useState(initialCampaign?.delayValue ?? 1);
+  const [delayUnit, setDelayUnit] = useState(initialCampaign?.delayUnit || 'minutes');
+  const [dailyWindowEnabled, setDailyWindowEnabled] = useState(
+    Boolean(initialCampaign?.dailyWindowEnabled)
+  );
+  const [windowStart, setWindowStart] = useState(initialCampaign?.windowStart || '09:00');
+  const [windowEnd, setWindowEnd] = useState(initialCampaign?.windowEnd || '22:00');
+  const [channelsText, setChannelsText] = useState(
+    initialCampaign?.targetChannels?.join('\n') || ''
+  );
+
   const [showChannelHelp, setShowChannelHelp] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [jitterPercent, setJitterPercent] = useState(20);
-  const [typingSimulation, setTypingSimulation] = useState(true);
-  const [autoPauseOnError, setAutoPauseOnError] = useState(true);
+  const [jitterPercent, setJitterPercent] = useState(initialCampaign?.jitterPercent ?? 20);
+  const [typingSimulation, setTypingSimulation] = useState(
+    initialCampaign ? Boolean(initialCampaign.typingSimulation) : true
+  );
+  const [autoPauseOnError, setAutoPauseOnError] = useState(
+    initialCampaign ? Boolean(initialCampaign.autoPauseOnError) : true
+  );
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -50,24 +62,27 @@ export function CreateCampaignModal({ accounts, onClose, onCreated }) {
     e.preventDefault();
     setError('');
     setLoading(true);
+    const payload = {
+      name,
+      accountId,
+      deliveryMode: 'message',
+      contentMode,
+      messages,
+      delayValue: Number(delayValue) || 1,
+      delayUnit,
+      jitterPercent,
+      typingSimulation,
+      autoPauseOnError,
+      dailyWindowEnabled,
+      windowStart,
+      windowEnd,
+      targetChannels: parsedChannels,
+      startImmediately: true,
+    };
     try {
-      const data = await api.createCampaign({
-        name,
-        accountId,
-        deliveryMode,
-        contentMode,
-        messages,
-        delayValue,
-        delayUnit,
-        jitterPercent,
-        typingSimulation,
-        autoPauseOnError,
-        dailyWindowEnabled,
-        windowStart,
-        windowEnd,
-        targetChannels: parsedChannels,
-        startImmediately: true,
-      });
+      const data = isEdit
+        ? await api.editCampaign(initialCampaign.id, payload)
+        : await api.createCampaign(payload);
       onCreated(data.campaign);
       onClose();
     } catch (err) {
@@ -82,7 +97,7 @@ export function CreateCampaignModal({ accounts, onClose, onCreated }) {
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">Create Campaign</h2>
+            <h2 className="modal-title">{isEdit ? 'Edit Campaign' : 'Create Campaign'}</h2>
             <p className="modal-desc">Configure when and what this campaign will send.</p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
@@ -124,22 +139,6 @@ export function CreateCampaignModal({ accounts, onClose, onCreated }) {
                   ))
                 )}
               </select>
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label">Delivery Mode</label>
-            <div className="segmented">
-              {['message', 'forward', 'command'].map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  className={`segmented-btn ${deliveryMode === mode ? 'active' : ''}`}
-                  onClick={() => setDeliveryMode(mode)}
-                >
-                  {mode.charAt(0).toUpperCase() + mode.slice(1)}
-                </button>
-              ))}
             </div>
           </div>
 
@@ -310,9 +309,6 @@ export function CreateCampaignModal({ accounts, onClose, onCreated }) {
               onChange={(e) => setChannelsText(e.target.value)}
               required
             />
-            <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-              For forum posts that require tags, use <span className="mono">*channelId(tagId1,tagId2)*</span>
-            </div>
           </div>
 
           <div className="accordion">
@@ -390,7 +386,7 @@ export function CreateCampaignModal({ accounts, onClose, onCreated }) {
               className="btn btn-primary"
               disabled={loading || accounts.length === 0}
             >
-              {loading ? 'Creating…' : 'Create Campaign'}
+              {loading ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Campaign'}
             </button>
           </div>
         </form>

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
@@ -394,9 +395,12 @@ type Database struct {
 }
 
 type Store struct {
-	mu     sync.RWMutex
-	dbPath string
-	pg     *sql.DB
+	mu       sync.RWMutex
+	dbPath   string
+	pg       *sql.DB
+	cached   Database
+	hasCache bool
+	writeCh  chan []byte
 }
 
 func DefaultDataDir() string {
@@ -412,6 +416,8 @@ func NewStore(dataDir string) (*Store, error) {
 		if err != nil {
 			return nil, fmt.Errorf("neon open failed: %w", err)
 		}
+		pg.SetMaxOpenConns(5)
+		pg.SetMaxIdleConns(2)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := pg.PingContext(ctx); err != nil {
@@ -432,15 +438,29 @@ func NewStore(dataDir string) (*Store, error) {
 			Campaigns: []Campaign{},
 			Logs:      []ActivityLog{},
 		}
-		raw, _ := json.Marshal(empty)
+		emptyRaw, _ := json.Marshal(empty)
 		if _, err := pg.ExecContext(ctx, `
 			INSERT INTO owlcast_state (id, data) VALUES ('main', $1::jsonb)
 			ON CONFLICT (id) DO NOTHING
-		`, string(raw)); err != nil {
+		`, string(emptyRaw)); err != nil {
 			return nil, fmt.Errorf("neon seed failed: %w", err)
 		}
-		log.Printf("Owlcast connected to Neon PostgreSQL")
-		return &Store{pg: pg}, nil
+
+		var raw []byte
+		var initial Database
+		if err := pg.QueryRowContext(ctx, `SELECT data FROM owlcast_state WHERE id = 'main'`).Scan(&raw); err == nil {
+			_ = json.Unmarshal(raw, &initial)
+		}
+
+		s := &Store{
+			pg:       pg,
+			cached:   initial,
+			hasCache: true,
+			writeCh:  make(chan []byte, 32),
+		}
+		go s.neonWriterLoop()
+		log.Printf("Owlcast connected to Neon PostgreSQL (in-memory cache active)")
+		return s, nil
 	}
 
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
@@ -459,10 +479,63 @@ func NewStore(dataDir string) (*Store, error) {
 			return nil, err
 		}
 	}
-	return &Store{dbPath: dbPath}, nil
+	s := &Store{dbPath: dbPath}
+	s.cached = s.readDiskLocked()
+	s.hasCache = true
+	return s, nil
+}
+
+func (s *Store) neonWriterLoop() {
+	for raw := range s.writeCh {
+		// Coalesce any queued updates so we only write the latest snapshot
+		for len(s.writeCh) > 0 {
+			raw = <-s.writeCh
+		}
+		s.writeNeonRaw(raw)
+	}
+}
+
+func (s *Store) writeNeonRaw(raw []byte) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	_, err := s.pg.ExecContext(ctx, `
+		INSERT INTO owlcast_state (id, data, updated_at)
+		VALUES ('main', $1::jsonb, NOW())
+		ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+	`, string(raw))
+	cancel()
+	if err != nil {
+		log.Printf("neon sync error: %v", err)
+	}
+}
+
+func (s *Store) Flush() {
+	if s.pg == nil {
+		return
+	}
+	s.mu.RLock()
+	raw, err := json.Marshal(s.cached)
+	s.mu.RUnlock()
+	if err == nil {
+		s.writeNeonRaw(raw)
+	}
+}
+
+func (s *Store) readDiskLocked() Database {
+	raw, err := os.ReadFile(s.dbPath)
+	if err != nil {
+		return Database{}
+	}
+	var db Database
+	if err := json.Unmarshal(raw, &db); err != nil {
+		return Database{}
+	}
+	return db
 }
 
 func (s *Store) readLocked() Database {
+	if s.hasCache {
+		return s.cached
+	}
 	if s.pg != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
@@ -476,32 +549,29 @@ func (s *Store) readLocked() Database {
 		}
 		return db
 	}
-
-	raw, err := os.ReadFile(s.dbPath)
-	if err != nil {
-		return Database{}
-	}
-	var db Database
-	if err := json.Unmarshal(raw, &db); err != nil {
-		return Database{}
-	}
-	return db
+	return s.readDiskLocked()
 }
 
 func (s *Store) writeLocked(db Database) error {
+	s.cached = db
+	s.hasCache = true
+
 	if s.pg != nil {
 		raw, err := json.Marshal(db)
 		if err != nil {
 			return err
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		_, err = s.pg.ExecContext(ctx, `
-			INSERT INTO owlcast_state (id, data, updated_at)
-			VALUES ('main', $1::jsonb, NOW())
-			ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
-		`, string(raw))
-		return err
+		// Non-blocking push to background Neon writer (drops oldest if full, keeps latest)
+		select {
+		case s.writeCh <- raw:
+		default:
+			select {
+			case <-s.writeCh:
+			default:
+			}
+			s.writeCh <- raw
+		}
+		return nil
 	}
 
 	raw, err := json.MarshalIndent(db, "", "  ")
@@ -1285,6 +1355,33 @@ type Server struct {
 	authLimiter   *RateLimiter
 }
 
+func (s *Server) Flush() {
+	s.store.Flush()
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gw *gzip.Writer
+}
+
+func (g *gzipResponseWriter) Write(b []byte) (int, error) {
+	return g.gw.Write(b)
+}
+
+func GzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Add("Vary", "Accept-Encoding")
+		gw := gzip.NewWriter(w)
+		defer gw.Close()
+		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w, gw: gw}, r)
+	})
+}
+
 func NewServer() (*Server, *SenderEngine, error) {
 	dataDir := DefaultDataDir()
 	cryptoMgr, err := NewCryptoManager(dataDir)
@@ -1300,8 +1397,8 @@ func NewServer() (*Server, *SenderEngine, error) {
 		store:         store,
 		crypto:        cryptoMgr,
 		engine:        engine,
-		globalLimiter: NewRateLimiter(180, 40),
-		authLimiter:   NewRateLimiter(12, 6),
+		globalLimiter: NewRateLimiter(600, 120),
+		authLimiter:   NewRateLimiter(20, 10),
 	}
 	if err := srv.ensureAdmin(); err != nil {
 		return nil, nil, err
@@ -1896,11 +1993,59 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, user *Us
 }
 
 func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user *User) {
+	path := strings.TrimPrefix(r.URL.Path, "/api/accounts/")
+	if strings.HasSuffix(path, "/verify") && r.Method == http.MethodPost {
+		id := strings.TrimSuffix(path, "/verify")
+		var target *DiscordAccount
+		s.store.Read(func(db Database) {
+			for i := range db.Accounts {
+				if db.Accounts[i].ID == id && db.Accounts[i].UserID == user.ID {
+					a := db.Accounts[i]
+					target = &a
+					break
+				}
+			}
+		})
+		if target == nil {
+			writeError(w, http.StatusNotFound, "Account not found.")
+			return
+		}
+		tok, err := s.crypto.Decrypt(target.EncryptedToken)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to decrypt token.")
+			return
+		}
+		ver := s.engine.VerifyToken(r.Context(), tok)
+		var updated PublicDiscordAccount
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Accounts {
+				if db.Accounts[i].ID == id && db.Accounts[i].UserID == user.ID {
+					if ver.Valid {
+						db.Accounts[i].Username = ver.Username
+						db.Accounts[i].GlobalName = ver.GlobalName
+						db.Accounts[i].AvatarURL = ver.AvatarURL
+						db.Accounts[i].Status = "active"
+					} else {
+						db.Accounts[i].Status = "invalid"
+					}
+					updated = db.Accounts[i].Public()
+					break
+				}
+			}
+		})
+		if !ver.Valid {
+			writeJSON(w, http.StatusOK, map[string]any{"account": updated, "error": ver.Error})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"account": updated})
+		return
+	}
+
 	if r.Method != http.MethodDelete {
 		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
-	id := strings.TrimPrefix(r.URL.Path, "/api/accounts/")
+	id := path
 	_ = s.store.Update(func(db *Database) {
 		var kept []DiscordAccount
 		for _, a := range db.Accounts {
@@ -2071,8 +2216,111 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 }
 
 func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user *User) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/campaigns/")
+	path := strings.TrimPrefix(r.URL.Path, "/api/campaigns/")
+	if strings.HasSuffix(path, "/run-now") && r.Method == http.MethodPost {
+		id := strings.TrimSuffix(path, "/run-now")
+		var found bool
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == id && db.Campaigns[i].UserID == user.ID {
+					found = true
+					db.Campaigns[i].Status = "running"
+					db.Campaigns[i].LastError = nil
+					nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+					db.Campaigns[i].NextRunAt = &nowStr
+					break
+				}
+			}
+		})
+		if !found {
+			writeError(w, http.StatusNotFound, "Campaign not found.")
+			return
+		}
+		go s.engine.processCampaign(r.Context(), id)
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+
+	id := path
 	switch r.Method {
+	case http.MethodPut:
+		var body struct {
+			Name               string   `json:"name"`
+			AccountID          string   `json:"accountId"`
+			DeliveryMode       string   `json:"deliveryMode"`
+			ContentMode        string   `json:"contentMode"`
+			Messages           []string `json:"messages"`
+			DelayValue         int      `json:"delayValue"`
+			DelayUnit          string   `json:"delayUnit"`
+			JitterPercent      int      `json:"jitterPercent"`
+			TypingSimulation   bool     `json:"typingSimulation"`
+			AutoPauseOnError   bool     `json:"autoPauseOnError"`
+			DailyWindowEnabled bool     `json:"dailyWindowEnabled"`
+			WindowStart        string   `json:"windowStart"`
+			WindowEnd          string   `json:"windowEnd"`
+			TargetChannels     []string `json:"targetChannels"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		var cleanMsgs []string
+		for _, m := range body.Messages {
+			if t := strings.TrimSpace(m); t != "" {
+				cleanMsgs = append(cleanMsgs, t)
+			}
+		}
+		var cleanChannels []string
+		for _, ch := range body.TargetChannels {
+			if t := strings.TrimSpace(ch); t != "" {
+				cleanChannels = append(cleanChannels, t)
+			}
+		}
+		if strings.TrimSpace(body.Name) == "" || len(cleanMsgs) == 0 || len(cleanChannels) == 0 {
+			writeError(w, http.StatusBadRequest, "Name, messages, and target channels are required.")
+			return
+		}
+		delayVal := body.DelayValue
+		if delayVal < 1 {
+			delayVal = 1
+		}
+		var updated *Campaign
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == id && db.Campaigns[i].UserID == user.ID {
+					db.Campaigns[i].Name = strings.TrimSpace(body.Name)
+					if body.AccountID != "" {
+						db.Campaigns[i].AccountID = body.AccountID
+					}
+					if body.DeliveryMode != "" {
+						db.Campaigns[i].DeliveryMode = body.DeliveryMode
+					}
+					if body.ContentMode != "" {
+						db.Campaigns[i].ContentMode = body.ContentMode
+					}
+					db.Campaigns[i].Messages = cleanMsgs
+					db.Campaigns[i].DelayValue = delayVal
+					if body.DelayUnit != "" {
+						db.Campaigns[i].DelayUnit = body.DelayUnit
+					}
+					db.Campaigns[i].JitterPercent = body.JitterPercent
+					db.Campaigns[i].TypingSimulation = body.TypingSimulation
+					db.Campaigns[i].AutoPauseOnError = body.AutoPauseOnError
+					db.Campaigns[i].DailyWindowEnabled = body.DailyWindowEnabled
+					db.Campaigns[i].WindowStart = body.WindowStart
+					db.Campaigns[i].WindowEnd = body.WindowEnd
+					db.Campaigns[i].TargetChannels = cleanChannels
+					cCopy := db.Campaigns[i]
+					updated = &cCopy
+					break
+				}
+			}
+		})
+		if updated == nil {
+			writeError(w, http.StatusNotFound, "Campaign not found.")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
 	case http.MethodPatch:
 		var body struct {
 			Status string `json:"status"`
@@ -2126,7 +2374,73 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 	}
 }
 
-func (s *Server) handleLogs(w http.ResponseWriter, _ *http.Request, user *User) {
+func (s *Server) handleDashboard(w http.ResponseWriter, _ *http.Request, user *User) {
+	var accounts []PublicDiscordAccount
+	var campaigns []Campaign
+	var logs []ActivityLog
+	totalSent := 0
+	dailySent := 0
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
+	s.store.Read(func(db Database) {
+		for _, a := range db.Accounts {
+			if a.UserID == user.ID {
+				accounts = append(accounts, a.Public())
+			}
+		}
+		for _, c := range db.Campaigns {
+			if c.UserID == user.ID {
+				campaigns = append(campaigns, c)
+				totalSent += c.SentCount
+			}
+		}
+		for _, l := range db.Logs {
+			if l.UserID == user.ID {
+				if len(logs) < 60 {
+					logs = append(logs, l)
+				}
+				if l.Status == "sent" {
+					if ts, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil && !ts.Before(startOfDay) {
+						dailySent++
+					}
+				}
+			}
+		}
+	})
+	if accounts == nil {
+		accounts = []PublicDiscordAccount{}
+	}
+	if campaigns == nil {
+		campaigns = []Campaign{}
+	}
+	if logs == nil {
+		logs = []ActivityLog{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"accounts":  accounts,
+		"campaigns": campaigns,
+		"totalSent": totalSent,
+		"dailySent": dailySent,
+		"logs":      logs,
+	})
+}
+
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method == http.MethodDelete {
+		_ = s.store.Update(func(db *Database) {
+			var kept []ActivityLog
+			for _, l := range db.Logs {
+				if l.UserID != user.ID {
+					kept = append(kept, l)
+				}
+			}
+			db.Logs = kept
+		})
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+
 	var logs []ActivityLog
 	s.store.Read(func(db Database) {
 		for _, l := range db.Logs {
@@ -2157,6 +2471,7 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/accounts/", s.withAuth(s.handleAccountByID))
 	mux.HandleFunc("/api/campaigns", s.withAuth(s.handleCampaigns))
 	mux.HandleFunc("/api/campaigns/", s.withAuth(s.handleCampaignByID))
+	mux.HandleFunc("/api/dashboard", s.withAuth(s.handleDashboard))
 	mux.HandleFunc("/api/logs", s.withAuth(s.handleLogs))
 
 	if serveStatic {
@@ -2181,5 +2496,5 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 		})
 	}
 
-	return CORSMiddleware(RateLimitMiddleware(s.globalLimiter, SecurityHeadersMiddleware(mux)))
+	return GzipMiddleware(CORSMiddleware(RateLimitMiddleware(s.globalLimiter, SecurityHeadersMiddleware(mux))))
 }

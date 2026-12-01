@@ -54,15 +54,21 @@ export const api = {
   adminUpdateUser: (id, payload) =>
     request(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: 'DELETE' }),
+  getDashboard: () => request('/api/dashboard'),
   getAccounts: () => request('/api/accounts'),
   addAccount: (token) =>
     request('/api/accounts', { method: 'POST', body: JSON.stringify({ token }) }),
+  verifyAccount: (id) => request(`/api/accounts/${id}/verify`, { method: 'POST' }),
   deleteAccount: (id) => request(`/api/accounts/${id}`, { method: 'DELETE' }),
   getCampaigns: () => request('/api/campaigns'),
   createCampaign: (payload) =>
     request('/api/campaigns', { method: 'POST', body: JSON.stringify(payload) }),
+  editCampaign: (id, payload) =>
+    request(`/api/campaigns/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   updateCampaign: (id, payload) =>
     request(`/api/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  runCampaignNow: (id) => request(`/api/campaigns/${id}/run-now`, { method: 'POST' }),
   deleteCampaign: (id) => request(`/api/campaigns/${id}`, { method: 'DELETE' }),
   getLogs: () => request('/api/logs'),
+  clearLogs: () => request('/api/logs', { method: 'DELETE' }),
 };
