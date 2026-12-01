@@ -6,7 +6,7 @@ Invite-only Discord channel campaign bench built with a **Go** backend (`interna
 
 ## Features
 
-- **Invite-Only Access (No Public Registration):** Only `altzyroop@gmail.com` can access the hidden `/banana` admin route to invite users, generate random 14-character passwords, reset passwords, bind IPs, or revoke access.
+- **Invite-Only Access (No Public Registration):** Only `owner` can access the hidden `/banana` admin route to invite users, generate random 14-character passwords, reset passwords, bind IPs, or revoke access.
 - **IP-Bound Sessions & Encryption:** HMAC-SHA256 session tokens are bound to the client IP; Discord tokens are encrypted at rest with **AES-256-GCM**.
 - **DDoS & Bot Protection:** Per-IP token-bucket rate limiting (`180 req/min` global, `12 req/min` on `/api/auth/login`), strict security/CSP headers, and **Cloudflare Turnstile** CAPTCHA support.
 - **Account-Safe Discord Engine:** Per-account Go mutex rate gates, randomized interval jitter (`±20%` default), typing simulation, proactive `X-RateLimit-Reset-After` pacing, automatic `429 Retry-After` backoff, and auto-pause on `401` or captcha challenges.
