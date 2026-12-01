@@ -2076,7 +2076,6 @@ func (s *Server) ensureAdmin() error {
 		return err
 	}
 
-	boundIP := strings.TrimSpace(os.Getenv("ADMIN_BOUND_IP"))
 	err = s.store.Update(func(db *Database) {
 		for _, u := range db.Users {
 			if strings.EqualFold(u.Email, AdminEmail) {
@@ -2090,7 +2089,7 @@ func (s *Server) ensureAdmin() error {
 			Avatar:       fmt.Sprintf("https://api.dicebear.com/9.x/initials/svg?seed=%s&backgroundColor=4f46e5", url.QueryEscape("Admin")),
 			PasswordHash: hash,
 			Role:         "admin",
-			BoundIP:      boundIP,
+			BoundIP:      "",
 			Revoked:      false,
 			InvitedBy:    "system",
 			Provider:     "invite",
@@ -2160,10 +2159,7 @@ func (s *Server) authenticate(r *http.Request) (*User, bool) {
 		go revokeExpiredUsers(s.store)
 		return nil, false
 	}
-	if found.BoundIP != "" && found.BoundIP != ip {
-		return nil, false
-	}
-	if strings.EqualFold(found.Email, AdminEmail) && !isIPAllowedByEnv(ip) {
+	if !strings.EqualFold(found.Email, AdminEmail) && found.BoundIP != "" && found.BoundIP != ip {
 		return nil, false
 	}
 	return found, true
@@ -2182,17 +2178,8 @@ func (s *Server) withAuth(handler func(http.ResponseWriter, *http.Request, *User
 
 func (s *Server) withAdmin(handler func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return s.withAuth(func(w http.ResponseWriter, r *http.Request, user *User) {
-		ip := ClientIP(r)
 		if !strings.EqualFold(user.Email, AdminEmail) || user.Role != "admin" {
 			writeError(w, http.StatusForbidden, "Admin access restricted to "+AdminEmail)
-			return
-		}
-		if user.BoundIP != "" && user.BoundIP != ip {
-			writeError(w, http.StatusForbidden, "Admin IP binding mismatch.")
-			return
-		}
-		if !isIPAllowedByEnv(ip) {
-			writeError(w, http.StatusForbidden, "IP not in ADMIN_ALLOWED_IPS.")
 			return
 		}
 		handler(w, r, user)
@@ -2269,29 +2256,30 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "Your invite has been revoked by the administrator.")
 		return
 	}
-	if strings.EqualFold(matched.Email, AdminEmail) && !isIPAllowedByEnv(ip) {
-		writeError(w, http.StatusForbidden, "Admin login blocked from this IP address.")
-		return
-	}
-	if matched.BoundIP != "" && matched.BoundIP != ip {
+	isAdmin := strings.EqualFold(matched.Email, AdminEmail) || matched.Role == "admin"
+	if !isAdmin && matched.BoundIP != "" && matched.BoundIP != ip {
 		writeError(w, http.StatusForbidden, fmt.Sprintf("Account is IP-bound to %s (your IP: %s).", matched.BoundIP, ip))
 		return
 	}
 
-	// Auto-bind admin IP on first successful login on standalone/VPS hosts (not stateless Vercel CDN)
-	if os.Getenv("VERCEL") != "1" && strings.EqualFold(matched.Email, AdminEmail) && matched.BoundIP == "" {
+	// Clear any legacy BoundIP on admin so admin can log in from any device/IP
+	if isAdmin && matched.BoundIP != "" {
 		_ = s.store.Update(func(db *Database) {
 			for i := range db.Users {
 				if db.Users[i].ID == matched.ID {
-					db.Users[i].BoundIP = ip
-					matched.BoundIP = ip
+					db.Users[i].BoundIP = ""
+					matched.BoundIP = ""
 					break
 				}
 			}
 		})
 	}
 
-	tok, err := s.crypto.SignToken(matched.ID, ip, 7*24*time.Hour)
+	sessionIP := ip
+	if isAdmin {
+		sessionIP = ""
+	}
+	tok, err := s.crypto.SignToken(matched.ID, sessionIP, 7*24*time.Hour)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Failed to create session.")
 		return
