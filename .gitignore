@@ -1,0 +1,11 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+owlcast.exe
+owlcast
+
+# Local secrets & database (never commit)
+data/
+.env
+.env.local
+.vercel/

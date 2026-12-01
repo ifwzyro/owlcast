@@ -1,0 +1,67 @@
+const TOKEN_KEY = 'owlcast_auth_token';
+const USER_KEY = 'owlcast_auth_user';
+
+export function getStoredAuth() {
+  try {
+    const token = localStorage.getItem(TOKEN_KEY);
+    const userRaw = localStorage.getItem(USER_KEY);
+    const user = userRaw ? JSON.parse(userRaw) : null;
+    return { token, user };
+  } catch {
+    return { token: null, user: null };
+  }
+}
+
+export function setStoredAuth(token, user) {
+  localStorage.setItem(TOKEN_KEY, token);
+  if (user) {
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  }
+}
+
+export function clearStoredAuth() {
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+}
+
+async function request(path, options = {}) {
+  const { token } = getStoredAuth();
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const res = await fetch(path, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+export const api = {
+  login: (payload) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
+  securityConfig: () => request('/api/auth/security-config'),
+  getMe: () => request('/api/auth/me'),
+  updatePreferences: (payload) =>
+    request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminListUsers: () => request('/api/admin/users'),
+  adminInviteUser: (payload) =>
+    request('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),
+  adminUpdateUser: (id, payload) =>
+    request(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: 'DELETE' }),
+  getAccounts: () => request('/api/accounts'),
+  addAccount: (token) =>
+    request('/api/accounts', { method: 'POST', body: JSON.stringify({ token }) }),
+  deleteAccount: (id) => request(`/api/accounts/${id}`, { method: 'DELETE' }),
+  getCampaigns: () => request('/api/campaigns'),
+  createCampaign: (payload) =>
+    request('/api/campaigns', { method: 'POST', body: JSON.stringify(payload) }),
+  updateCampaign: (id, payload) =>
+    request(`/api/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteCampaign: (id) => request(`/api/campaigns/${id}`, { method: 'DELETE' }),
+  getLogs: () => request('/api/logs'),
+};
