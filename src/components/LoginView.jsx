@@ -28,7 +28,7 @@ export function LoginView({ onSuccess, onNavigate }) {
     e.preventDefault();
     setError('');
     if (turnstileSiteKey && !turnstileToken) {
-      setError('Please complete the Cloudflare security check.');
+      setError('Please complete the security check.');
       return;
     }
     setLoading(true);
@@ -45,12 +45,12 @@ export function LoginView({ onSuccess, onNavigate }) {
 
   return (
     <div className="login-page">
-      <div className="login-card">
+      <div className="login-card anim-fade-up">
         {onNavigate && (
           <button
             type="button"
             className="btn btn-secondary btn-sm"
-            style={{ marginBottom: 16 }}
+            style={{ marginBottom: 18 }}
             onClick={() => onNavigate('landing')}
           >
             <ArrowLeft size={13} />
@@ -59,32 +59,32 @@ export function LoginView({ onSuccess, onNavigate }) {
         )}
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
-          <OwlWizardLogo size={38} />
+          <OwlWizardLogo size={40} />
           <div>
-            <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em' }}>Owlcast</div>
+            <div style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em' }}>Owlcast</div>
             <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Invite-Only Arcane Bench (Go Engine)
+              Automated Discord Campaign Bench
             </div>
           </div>
         </div>
 
         <div className="pill-tag" style={{ marginBottom: 14 }}>
           <KeyRound size={12} />
-          Invite-Only Access · No Public Registration
+          Invite-Only Access
         </div>
 
-        <h1 style={{ fontSize: 21, fontWeight: 700, margin: '0 0 6px', letterSpacing: '-0.02em' }}>
-          Sign In
+        <h1 style={{ fontSize: 22, fontWeight: 700, margin: '0 0 6px', letterSpacing: '-0.02em' }}>
+          Welcome Back
         </h1>
-        <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 18px', lineHeight: 1.5 }}>
-          Enter the invited email and generated password provided by the administrator.
+        <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: '0 0 20px', lineHeight: 1.5 }}>
+          Sign in with your invited email and password to open your dashboard.
         </p>
 
         {error && <div className="error-banner">{error}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label">Invited Email</label>
+            <label className="form-label">Email Address</label>
             <input
               type="email"
               className="input"
@@ -119,7 +119,7 @@ export function LoginView({ onSuccess, onNavigate }) {
             style={{ width: '100%', padding: '11px 16px' }}
             disabled={loading}
           >
-            {loading ? 'Verifying…' : 'Sign In to Owlcast'}
+            {loading ? 'Signing in…' : 'Sign In'}
             <ArrowRight size={16} />
           </button>
         </form>
@@ -138,11 +138,11 @@ export function LoginView({ onSuccess, onNavigate }) {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Lock size={14} color="#818cf8" />
-            <span>IP-bound HMAC-SHA256 sessions &amp; AES-256-GCM encrypted tokens.</span>
+            <span>Your Discord tokens stay encrypted and private.</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <ShieldCheck size={14} color="#4ade80" />
-            <span>DDoS rate-limiter &amp; Cloudflare Turnstile protection.</span>
+            <span>Protected by rate limiting and invite verification.</span>
           </div>
         </div>
       </div>

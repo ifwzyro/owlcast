@@ -1,6 +1,18 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { UserPlus, Copy, Check, RefreshCw, Ban, ShieldCheck, Trash2, Lock } from 'lucide-react';
+import { UserPlus, Copy, Check, RefreshCw, Ban, ShieldCheck, Trash2, Lock, Clock } from 'lucide-react';
 import { api } from '../api.js';
+
+function formatExpiry(expiresAt) {
+  if (!expiresAt) return 'Lifetime';
+  const diffMs = new Date(expiresAt).getTime() - Date.now();
+  if (diffMs <= 0) return 'Expired';
+  const totalHours = Math.floor(diffMs / 3_600_000);
+  const days = Math.floor(totalHours / 24);
+  const hours = totalHours % 24;
+  if (days > 0) return `Expires in ${days}d ${hours}h`;
+  const mins = Math.max(1, Math.floor(diffMs / 60_000));
+  return hours > 0 ? `Expires in ${hours}h` : `Expires in ${mins}m`;
+}
 
 export function AdminPanel() {
   const [users, setUsers] = useState([]);
@@ -8,6 +20,9 @@ export function AdminPanel() {
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
   const [boundIp, setBoundIp] = useState('');
+  const [durationPreset, setDurationPreset] = useState('7'); // '0' | '1' | '7' | '30' | 'custom'
+  const [customDays, setCustomDays] = useState('14');
+  const [dailyLimit, setDailyLimit] = useState('0');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [issuedCreds, setIssuedCreds] = useState(null);
@@ -32,16 +47,24 @@ export function AdminPanel() {
     setError('');
     setIssuedCreds(null);
     setLoading(true);
+    const durationDays =
+      durationPreset === 'custom' ? Math.max(1, Number(customDays) || 1) : Number(durationPreset) || 0;
+    const limitNum = Math.max(0, Number(dailyLimit) || 0);
     try {
-      const res = await api.adminInviteUser({ email, name, boundIp });
+      const res = await api.adminInviteUser({ email, name, boundIp, durationDays, dailyLimit: limitNum });
       setIssuedCreds({
         email: res.user.email,
         password: res.generatedPassword,
         boundIp: res.user.boundIp || 'Any IP (session IP-bound)',
+        expires: res.user.expiresAt
+          ? `${durationDays} day(s) (${new Date(res.user.expiresAt).toLocaleString()})`
+          : 'Lifetime (Never expires)',
+        limit: limitNum > 0 ? `${limitNum} / day` : 'Unlimited (∞)',
       });
       setEmail('');
       setName('');
       setBoundIp('');
+      setDailyLimit('0');
       loadUsers();
     } catch (err) {
       setError(err.message);
@@ -58,7 +81,30 @@ export function AdminPanel() {
         email: res.user.email,
         password: res.generatedPassword,
         boundIp: res.user.boundIp || 'Any IP (session IP-bound)',
+        expires: res.user.expiresAt
+          ? new Date(res.user.expiresAt).toLocaleString()
+          : 'Lifetime (Never expires)',
       });
+      loadUsers();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSetDuration(u, days) {
+    setError('');
+    try {
+      await api.adminUpdateUser(u.id, { action: 'set_duration', durationDays: days });
+      loadUsers();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleSetDailyLimit(u, limitVal) {
+    setError('');
+    try {
+      await api.adminUpdateUser(u.id, { action: 'set_daily_limit', dailyLimit: limitVal });
       loadUsers();
     } catch (err) {
       setError(err.message);
@@ -87,8 +133,10 @@ export function AdminPanel() {
 
   function copyCreds() {
     if (!issuedCreds) return;
-    const text = `Owlcast Invite\nEmail: ${issuedCreds.email}\nPassword: ${issuedCreds.password}\nIP Lock: ${issuedCreds.boundIp}`;
-    navigator.clipboard.writeText(text);
+    const text = `Owlcast Invite\nEmail: ${issuedCreds.email}\nPassword: ${issuedCreds.password}\nIP Lock: ${issuedCreds.boundIp}\nDuration: ${issuedCreds.expires}`;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -138,6 +186,9 @@ export function AdminPanel() {
               <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                 IP Lock: {issuedCreds.boundIp}
               </div>
+              <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Duration: {issuedCreds.expires}
+              </div>
             </div>
             <button type="button" className="btn btn-secondary btn-sm" onClick={copyCreds}>
               {copied ? <Check size={14} color="#4ade80" /> : <Copy size={14} />}
@@ -171,15 +222,71 @@ export function AdminPanel() {
             </div>
           </div>
 
-          <div className="form-group">
-            <label className="form-label">Bind to IP Address (optional)</label>
-            <input
-              type="text"
-              className="input mono"
-              placeholder="Leave blank to allow any IP (sessions are still IP-bound)"
-              value={boundIp}
-              onChange={(e) => setBoundIp(e.target.value)}
-            />
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label">Invite Duration (Auto-Revoke)</label>
+              <select
+                className="select"
+                value={durationPreset}
+                onChange={(e) => setDurationPreset(e.target.value)}
+              >
+                <option value="1">1 Day</option>
+                <option value="7">7 Days</option>
+                <option value="30">30 Days</option>
+                <option value="0">Lifetime (Never expires)</option>
+                <option value="custom">Custom Days…</option>
+              </select>
+            </div>
+
+            {durationPreset === 'custom' ? (
+              <div className="form-group">
+                <label className="form-label">Custom Days</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  className="input"
+                  value={customDays}
+                  onChange={(e) => setCustomDays(e.target.value)}
+                  required
+                />
+              </div>
+            ) : (
+              <div className="form-group">
+                <label className="form-label">Bind to IP Address (optional)</label>
+                <input
+                  type="text"
+                  className="input mono"
+                  placeholder="Leave blank for any IP"
+                  value={boundIp}
+                  onChange={(e) => setBoundIp(e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label">Daily Message Limit (0 = Unlimited)</label>
+              <input
+                type="number"
+                min={0}
+                className="input"
+                placeholder="0 for Unlimited"
+                value={dailyLimit}
+                onChange={(e) => setDailyLimit(e.target.value)}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Bind to IP Address (optional)</label>
+              <input
+                type="text"
+                className="input mono"
+                placeholder="Leave blank for any IP"
+                value={boundIp}
+                onChange={(e) => setBoundIp(e.target.value)}
+              />
+            </div>
           </div>
 
           <button type="submit" className="btn btn-primary" disabled={loading}>
@@ -196,6 +303,8 @@ export function AdminPanel() {
         <div className="campaign-list">
           {users.map((u) => {
             const isAdmin = u.role === 'admin';
+            const expiryText = formatExpiry(u.expiresAt);
+            const isExpired = expiryText === 'Expired';
             return (
               <div key={u.id} className="campaign-item">
                 <div className="campaign-top">
@@ -209,6 +318,18 @@ export function AdminPanel() {
                       {isAdmin ? 'ADMIN' : 'INVITED'}
                     </span>
                     {u.revoked && <span className="status-dot status-error">Revoked</span>}
+                    {!isAdmin && (
+                      <span
+                        className={`stat-chip mono ${isExpired ? 'status-error' : ''}`}
+                        style={{ fontSize: 11.5 }}
+                      >
+                        <Clock size={12} />
+                        {expiryText}
+                      </span>
+                    )}
+                    <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
+                      Limit: {u.dailyLimit > 0 ? `${u.dailyLimit}/d` : '∞'}
+                    </span>
                     {u.boundIp && (
                       <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
                         IP: {u.boundIp}
@@ -217,7 +338,39 @@ export function AdminPanel() {
                   </div>
 
                   {!isAdmin && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleSetDuration(u, 7)}
+                        title="Reset expiry to 7 days from now"
+                      >
+                        7d
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleSetDuration(u, 30)}
+                        title="Reset expiry to 30 days from now"
+                      >
+                        30d
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleSetDuration(u, 0)}
+                        title="Set Lifetime (never expires)"
+                      >
+                        ∞ Time
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleSetDailyLimit(u, u.dailyLimit > 0 ? 0 : 500)}
+                        title="Toggle Unlimited vs 500/day limit"
+                      >
+                        {u.dailyLimit > 0 ? '∞ Limit' : '500/d'}
+                      </button>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -225,7 +378,7 @@ export function AdminPanel() {
                         title="Generate new random password"
                       >
                         <RefreshCw size={13} />
-                        Reset Password
+                        Reset
                       </button>
                       <button
                         type="button"

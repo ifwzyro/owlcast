@@ -12,10 +12,14 @@ import {
   Globe,
   ChevronRight,
   Check,
-  Sparkles,
+  CheckCircle2,
+  Circle,
+  HelpCircle,
   RefreshCw,
   Pencil,
   Zap,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { api, clearStoredAuth, setStoredAuth, getStoredAuth } from '../api.js';
 import { LANGUAGES, t } from '../i18n.js';
@@ -77,11 +81,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [campaigns, setCampaigns] = useState([]);
   const [totalSent, setTotalSent] = useState(0);
   const [dailySent, setDailySent] = useState(0);
+  const [dailyLimit, setDailyLimit] = useState(user.dailyLimit || 0);
   const [logs, setLogs] = useState([]);
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState(null);
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
-  const [dismissOnboarding, setDismissOnboarding] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(
+    () => localStorage.getItem('owlcast_hide_tutorial') !== '1'
+  );
+  const [openTip, setOpenTip] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState('');
 
@@ -97,6 +105,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       setCampaigns(res.campaigns || []);
       setTotalSent(res.totalSent || 0);
       setDailySent(res.dailySent || 0);
+      setDailyLimit(res.dailyLimit || 0);
       setLogs(res.logs || []);
     } catch (err) {
       if (err.message.includes('Unauthorized')) {
@@ -122,6 +131,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
+
+  function toggleTutorial(visible) {
+    setShowTutorial(visible);
+    if (visible) {
+      localStorage.removeItem('owlcast_hide_tutorial');
+    } else {
+      localStorage.setItem('owlcast_hide_tutorial', '1');
+    }
+  }
 
   async function handleSelectLanguage(code) {
     setLang(code);
@@ -240,9 +258,13 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     onLogout();
   }
 
-  const dailyLimit = 500;
-  const dailyPct = Math.min(100, Math.round((dailySent / dailyLimit) * 100));
-  const setupComplete = accounts.length > 0 && campaigns.length > 0;
+  const hasLimit = dailyLimit > 0;
+  const dailyPct = hasLimit ? Math.min(100, Math.round((dailySent / dailyLimit) * 100)) : 100;
+  const step1Done = accounts.length > 0;
+  const step2Done = campaigns.length > 0;
+  const step3Done = totalSent > 0;
+  const stepsDoneCount = [step1Done, step2Done, step3Done].filter(Boolean).length;
+  const activeCount = campaigns.filter((c) => c.status === 'running').length;
 
   return (
     <div className="app-shell" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
@@ -287,6 +309,17 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           </div>
 
           <div className="nav-right" ref={menuRef} style={{ position: 'relative' }}>
+            {!showTutorial && activeTab === 'dashboard' && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => toggleTutorial(true)}
+                title="Open Quick-Start Tutorial"
+              >
+                <HelpCircle size={13} />
+                Tutorial
+              </button>
+            )}
             <span className="plan-badge">{user.plan || 'FREE'}</span>
             <button
               type="button"
@@ -352,6 +385,29 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             )}
           </div>
         </div>
+        <div className="mobile-nav">
+          <button
+            type="button"
+            className={`nav-pill ${activeTab === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setActiveTab('dashboard')}
+          >
+            {t(lang, 'dashboard')}
+          </button>
+          <button
+            type="button"
+            className={`nav-pill ${activeTab === 'logs' ? 'active' : ''}`}
+            onClick={() => setActiveTab('logs')}
+          >
+            {t(lang, 'activityLogs')}
+          </button>
+          <button
+            type="button"
+            className={`nav-pill ${activeTab === 'safety' ? 'active' : ''}`}
+            onClick={() => setActiveTab('safety')}
+          >
+            {t(lang, 'accountSafety')}
+          </button>
+        </div>
       </header>
 
       <main className="main-container">
@@ -373,80 +429,211 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
 
         {activeTab === 'dashboard' && (
           <>
-            {!dismissOnboarding && !setupComplete && (
-              <section className="card">
-                <div className="pill-tag">
-                  <Sparkles size={12} />
-                  {accounts.length === 0 ? 'Step 1 of 2' : 'Step 2 of 2'}
-                </div>
-                <div className="card-header" style={{ marginBottom: 0 }}>
+            {/* Interactive 3-Step Onboarding & Tutorial */}
+            {showTutorial && (
+              <section className="card card-highlight anim-fade-up">
+                <div className="card-header" style={{ marginBottom: 10 }}>
                   <div>
+                    <div className="pill-tag" style={{ marginBottom: 6 }}>
+                      <WandIcon size={12} />
+                      Quick-Start Tutorial · {stepsDoneCount}/3 Completed
+                    </div>
                     <h2 className="card-title">{t(lang, 'setupTitle')}</h2>
-                    <p className="card-subtitle">{t(lang, 'setupDesc')}</p>
+                    <p className="card-subtitle">
+                      Follow these 3 steps to start sending messages safely.
+                    </p>
                   </div>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() =>
-                        accounts.length === 0
-                          ? setShowAddAccount(true)
-                          : setShowCreateCampaign(true)
-                      }
-                    >
-                      <WandIcon size={14} />
-                      {accounts.length === 0 ? t(lang, 'addAccount') : t(lang, 'createCampaign')}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => setDismissOnboarding(true)}
-                    >
-                      ×
-                    </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => toggleTutorial(false)}
+                  >
+                    Hide Tutorial
+                  </button>
+                </div>
+
+                <div className="progress-track" style={{ marginTop: 6, marginBottom: 16 }}>
+                  <div
+                    className="progress-fill"
+                    style={{ width: `${Math.round((stepsDoneCount / 3) * 100)}%` }}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  {/* Step 1 */}
+                  <div className="account-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
+                        {step1Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
+                        1. Connect Discord
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 24, height: 24 }}
+                        onClick={() => setOpenTip(openTip === 1 ? null : 1)}
+                        title="Show mini tutorial"
+                      >
+                        {openTip === 1 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      Add your Discord token so Owlcast can send messages from your account.
+                    </div>
+                    {openTip === 1 && (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', background: '#101014', padding: '8px 10px', borderRadius: 7, lineHeight: 1.5 }}>
+                        Open Discord in browser → <span className="mono">F12</span> → Network → click any <span className="mono">messages</span> request → copy <span className="mono">authorization</span> header.
+                      </div>
+                    )}
+                    {!step1Done && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setShowAddAccount(true)}
+                      >
+                        <Plus size={13} /> {t(lang, 'addAccount')}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Step 2 */}
+                  <div className="account-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
+                        {step2Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
+                        2. Create Campaign
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 24, height: 24 }}
+                        onClick={() => setOpenTip(openTip === 2 ? null : 2)}
+                        title="Show mini tutorial"
+                      >
+                        {openTip === 2 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                      </button>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      Write your message, set a delay, and paste target Channel IDs.
+                    </div>
+                    {openTip === 2 && (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)', background: '#101014', padding: '8px 10px', borderRadius: 7, lineHeight: 1.5 }}>
+                        Enable <strong>Developer Mode</strong> in Discord Settings → Advanced, then right-click any channel → <strong>Copy Channel ID</strong>.
+                      </div>
+                    )}
+                    {!step2Done && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={!step1Done}
+                        onClick={() => setShowCreateCampaign(true)}
+                      >
+                        <WandIcon size={13} /> {t(lang, 'createCampaign')}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Step 3 */}
+                  <div className="account-item" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
+                        {step3Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
+                        3. Test &amp; Track Live
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                      Click <strong>Run Now</strong> on any campaign to test immediately and watch your sent counter climb.
+                    </div>
+                    {step2Done && !step3Done && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => handleRunNow(campaigns[0])}
+                      >
+                        <Zap size={13} color="#fbbf24" /> Run First Campaign Now
+                      </button>
+                    )}
                   </div>
                 </div>
               </section>
             )}
 
-            {/* Live Owlcast Telemetry */}
-            <div className="card card-highlight">
-              <div className="pill-tag">
-                <WandIcon size={13} />
-                {t(lang, 'safeMode')}
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 16,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div>
-                  <h2 className="card-title">{t(lang, 'telemetryTitle')}</h2>
-                  <p className="card-subtitle">{t(lang, 'telemetryDesc')}</p>
+            {/* Clean KPI Summary Strip */}
+            <section
+              className="anim-fade-up"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: 14,
+              }}
+            >
+              <div className="card" style={{ padding: '18px 20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    {t(lang, 'totalSent')}
+                  </span>
+                  <Send size={15} color="#818cf8" />
                 </div>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                  <div className="stat-chip">
-                    <Send size={14} color="#818cf8" />
-                    <span>{t(lang, 'totalSent')}:</span>
-                    <span className="stat-value">{totalSent}</span>
-                  </div>
-                  <div className="stat-chip">
-                    <Activity size={14} color="#4ade80" />
-                    <span>{t(lang, 'activeCampaigns')}:</span>
-                    <span className="stat-value">
-                      {campaigns.filter((c) => c.status === 'running').length}
+                <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' }}>{totalSent}</div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                  Across {campaigns.length} campaign(s)
+                </div>
+              </div>
+
+              <div className="card" style={{ padding: '18px 20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    {t(lang, 'activeCampaigns')}
+                  </span>
+                  <Activity size={15} color="#4ade80" />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' }}>{activeCount}</span>
+                  {activeCount > 0 && (
+                    <span className="status-dot status-active">
+                      <span className="live-dot" /> Live
                     </span>
-                  </div>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                  {accounts.length} Discord account(s) connected
                 </div>
               </div>
-            </div>
+
+              <div className="card" style={{ padding: '18px 20px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                    {t(lang, 'messagesSentToday')}
+                  </span>
+                  <ResetCountdown label={t(lang, 'resetsIn')} />
+                </div>
+                <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' }}>
+                  {dailySent}{' '}
+                  <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 500 }}>
+                    / {hasLimit ? dailyLimit : '∞ Unlimited'}
+                  </span>
+                </div>
+                <div className="progress-track" style={{ marginTop: 10, marginBottom: 6 }}>
+                  <div className="progress-fill" style={{ width: `${dailyPct}%` }} />
+                </div>
+                <div style={{ fontSize: 12, color: hasLimit && dailySent >= dailyLimit ? '#fbbf24' : 'var(--text-muted)' }}>
+                  {hasLimit
+                    ? dailySent >= dailyLimit
+                      ? 'Daily limit reached — resets at midnight'
+                      : `${Math.max(0, dailyLimit - dailySent)} messages left today`
+                    : 'You have unlimited messages today'}
+                </div>
+              </div>
+            </section>
 
             {/* Your Discord Accounts */}
-            <section className="card">
+            <section className="card anim-fade-up">
               <div className="card-header">
                 <div>
                   <h2 className="card-title">{t(lang, 'yourAccounts')}</h2>
@@ -463,7 +650,9 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               </div>
 
               {accounts.length === 0 ? (
-                <div className="empty-box">{t(lang, 'noAccounts')}</div>
+                <div className="empty-box">
+                  {t(lang, 'noAccounts')} Click <strong>{t(lang, 'addAccount')}</strong> to connect one in 10 seconds.
+                </div>
               ) : (
                 <div className="accounts-grid">
                   {accounts.map((acc) => (
@@ -520,7 +709,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             </section>
 
             {/* Owlcast Campaigns */}
-            <section className="card">
+            <section className="card anim-fade-up">
               <div className="card-header">
                 <div>
                   <h2 className="card-title">{t(lang, 'campaignsTitle')}</h2>
@@ -537,7 +726,9 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               </div>
 
               {campaigns.length === 0 ? (
-                <div className="empty-box">{t(lang, 'noCampaigns')}</div>
+                <div className="empty-box">
+                  {t(lang, 'noCampaigns')} Click <strong>{t(lang, 'createCampaign')}</strong> to target your first channel.
+                </div>
               ) : (
                 <div className="campaign-list">
                   {campaigns.map((camp) => {
@@ -557,6 +748,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                                     : 'status-idle'
                               }`}
                             >
+                              {isRunning && <span className="live-dot" />}
                               {isRunning
                                 ? t(lang, 'running')
                                 : camp.status === 'paused'
@@ -624,6 +816,13 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                             <span className="stat-value">{camp.sentCount || 0}</span>
                           </div>
 
+                          {camp.failedCount > 0 && (
+                            <div className="stat-chip">
+                              <span style={{ color: '#f87171' }}>Failed:</span>
+                              <span className="stat-value">{camp.failedCount}</span>
+                            </div>
+                          )}
+
                           <div className="stat-chip">
                             <Clock size={13} color="#a1a1aa" />
                             <span>
@@ -639,6 +838,22 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                           {isRunning && camp.nextRunAt && <NextRunBadge iso={camp.nextRunAt} />}
                         </div>
 
+                        {camp.messages?.length > 0 && (
+                          <div
+                            style={{
+                              fontSize: 12.5,
+                              color: 'var(--text-muted)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {camp.messages.length > 1
+                              ? `${camp.messages.length} ${camp.contentMode} messages · "${camp.messages[0]}"`
+                              : `Message: "${camp.messages[0]}"`}
+                          </div>
+                        )}
+
                         {camp.lastError && (
                           <div
                             style={{
@@ -648,6 +863,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                               border: '1px solid rgba(245, 158, 11, 0.2)',
                               padding: '7px 11px',
                               borderRadius: 7,
+                              wordBreak: 'break-word',
                             }}
                           >
                             {camp.lastError}
@@ -659,38 +875,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 </div>
               )}
             </section>
-
-            {/* Daily Usage */}
-            <section className="card">
-              <div className="card-header" style={{ marginBottom: 4 }}>
-                <h2 className="card-title">{t(lang, 'dailyUsage')}</h2>
-                <ResetCountdown label={t(lang, 'resetsIn')} />
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  fontSize: 13,
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <span>{t(lang, 'messagesSentToday')}</span>
-                <span>
-                  {dailySent} / {dailyLimit}
-                </span>
-              </div>
-              <div className="progress-track">
-                <div className="progress-fill" style={{ width: `${dailyPct}%` }} />
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                {t(lang, 'allTimeSent')}: <strong>{totalSent}</strong>
-              </div>
-            </section>
           </>
         )}
 
         {activeTab === 'logs' && (
-          <section className="card">
+          <section className="card anim-fade-up">
             <div className="card-header">
               <div>
                 <h2 className="card-title">{t(lang, 'activityLogs')}</h2>
@@ -755,50 +944,47 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
         )}
 
         {activeTab === 'safety' && (
-          <section className="card">
+          <section className="card anim-fade-up">
             <h2 className="card-title" style={{ marginBottom: 8 }}>
-              Go Arcane Account Protection Engine
+              Account Protection Status
             </h2>
             <p className="card-subtitle" style={{ marginBottom: 18 }}>
-              Live status of all Go safety guards protecting your {accounts.length} connected
-              account(s) and {campaigns.length} campaign(s).
+              Live safeguards protecting your {accounts.length} connected account(s) and{' '}
+              {campaigns.length} campaign(s).
             </p>
             <div style={{ display: 'grid', gap: 12 }}>
               <div className="account-item">
                 <div>
-                  <div className="account-name">AES-256-GCM Token Encryption at Rest</div>
-                  <div className="account-sub">
-                    Discord tokens are encrypted with a 256-bit key before Neon / disk storage.
+                  <div className="account-name">Encrypted Token Storage</div>
+                  <div className="account-sub" style={{ whiteSpace: 'normal' }}>
+                    Discord tokens are encrypted before storage and never exposed in full.
                   </div>
                 </div>
                 <span className="status-dot status-active">Active</span>
               </div>
               <div className="account-item">
                 <div>
-                  <div className="account-name">Per-Account Concurrency Gate</div>
-                  <div className="account-sub">
-                    Mutex-enforced spacing per Discord account prevents overlapping campaigns from
-                    colliding.
+                  <div className="account-name">Per-Account Spacing Gate</div>
+                  <div className="account-sub" style={{ whiteSpace: 'normal' }}>
+                    Prevents overlapping campaigns on the same account from colliding.
                   </div>
                 </div>
                 <span className="status-dot status-active">Active</span>
               </div>
               <div className="account-item">
                 <div>
-                  <div className="account-name">
-                    X-RateLimit-Reset-After &amp; 429 Retry-After Backoff
-                  </div>
-                  <div className="account-sub">
-                    Reads Discord bucket reset headers proactively and pauses until cooldown clears.
+                  <div className="account-name">Automatic Cooldown &amp; Rate-Limit Backoff</div>
+                  <div className="account-sub" style={{ whiteSpace: 'normal' }}>
+                    Pauses cleanly when Discord requests a cooldown and resumes automatically.
                   </div>
                 </div>
                 <span className="status-dot status-active">Active</span>
               </div>
               <div className="account-item">
                 <div>
-                  <div className="account-name">Captcha / 401 Circuit Breaker</div>
-                  <div className="account-sub">
-                    Immediately pauses the campaign if Discord challenges the session.
+                  <div className="account-name">Challenge &amp; Error Circuit Breaker</div>
+                  <div className="account-sub" style={{ whiteSpace: 'normal' }}>
+                    Automatically pauses a campaign if your account receives a captcha or 401.
                   </div>
                 </div>
                 <span className="status-dot status-active">Active</span>

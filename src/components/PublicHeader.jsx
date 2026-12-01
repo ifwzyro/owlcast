@@ -54,6 +54,29 @@ export function PublicHeader({ page, onNavigate, isAuthenticated }) {
           </button>
         </div>
       </div>
+      <div className="mobile-nav">
+        <button
+          type="button"
+          className={`nav-pill ${page === 'landing' ? 'active' : ''}`}
+          onClick={() => onNavigate('landing')}
+        >
+          Home
+        </button>
+        <button
+          type="button"
+          className={`nav-pill ${page === 'docs' ? 'active' : ''}`}
+          onClick={() => onNavigate('docs')}
+        >
+          Docs
+        </button>
+        <button
+          type="button"
+          className={`nav-pill ${page === 'faq' ? 'active' : ''}`}
+          onClick={() => onNavigate('faq')}
+        >
+          FAQ
+        </button>
+      </div>
     </header>
   );
 }

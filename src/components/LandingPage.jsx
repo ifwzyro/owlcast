@@ -1,213 +1,258 @@
-import React from 'react';
-import { ShieldCheck, Lock, Zap, Activity, ArrowRight, BookOpen, HelpCircle, CheckCircle2, Send } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowRight,
+  BookOpen,
+  Send,
+  Clock,
+  ShieldCheck,
+  Sparkles,
+  Hash,
+  Play,
+} from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
+import { PremiumRibbonCard } from './PremiumRibbonCard.jsx';
 
 export function LandingPage({ onNavigate, isAuthenticated }) {
+  const [previewSent, setPreviewSent] = useState(142);
+
+  useEffect(() => {
+    const id = setInterval(() => {
+      setPreviewSent((n) => n + 1);
+    }, 3500);
+    return () => clearInterval(id);
+  }, []);
+
   return (
     <div className="app-shell">
       <PublicHeader page="landing" onNavigate={onNavigate} isAuthenticated={isAuthenticated} />
 
-      <main className="main-container" style={{ gap: 28 }}>
-        {/* Hero */}
-        <section
-          className="card card-highlight"
-          style={{
-            padding: '52px 28px 40px',
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: 16,
-          }}
-        >
-          <div className="pill-tag" style={{ marginBottom: 0 }}>
+      <main className="main-container" style={{ gap: 40 }}>
+        {/* Atmospheric Hero */}
+        <section className="landing-hero anim-fade-up">
+          <div className="landing-glow" />
+
+          <div className="pill-tag" style={{ position: 'relative', zIndex: 1, marginBottom: 0 }}>
             <WandIcon size={13} />
-            Invite-Only · Go Engine · AES-256-GCM · Turnstile
+            Invite-Only Discord Automation
           </div>
 
           <h1
             style={{
               margin: 0,
-              fontSize: 'clamp(28px, 4.8vw, 46px)',
+              fontSize: 'clamp(30px, 5vw, 50px)',
               fontWeight: 700,
-              letterSpacing: '-0.03em',
-              maxWidth: 740,
-              lineHeight: 1.14,
+              letterSpacing: '-0.035em',
+              maxWidth: 760,
+              lineHeight: 1.12,
+              position: 'relative',
+              zIndex: 1,
             }}
           >
-            Continuous Discord Channel Casting Without Risking Your Account
+            Send Discord Messages Automatically — Without Risking Your Account
           </h1>
 
           <p
             style={{
               margin: 0,
-              fontSize: 15.5,
+              fontSize: 16,
               color: 'var(--text-secondary)',
-              maxWidth: 620,
+              maxWidth: 590,
               lineHeight: 1.6,
+              position: 'relative',
+              zIndex: 1,
             }}
           >
-            Owlcast runs your channel campaigns on a hardened Go engine with per-account rate
-            gates, randomized interval jitter, typing simulation, and live sent-message telemetry.
+            Connect your Discord account, paste your channel IDs, and set a delay. Owlcast sends
+            messages around the clock with natural timing and live progress tracking.
           </p>
 
           <div
             style={{
               display: 'flex',
               gap: 12,
-              marginTop: 8,
+              marginTop: 6,
               flexWrap: 'wrap',
               justifyContent: 'center',
+              position: 'relative',
+              zIndex: 1,
             }}
           >
             <button
               type="button"
               className="btn btn-primary"
-              style={{ padding: '11px 22px', fontSize: 14.5 }}
+              style={{ padding: '12px 24px', fontSize: 14.5 }}
               onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             >
-              {isAuthenticated ? 'Open Dashboard' : 'Sign In'}
+              {isAuthenticated ? 'Open Dashboard' : 'Sign In to Owlcast'}
               <ArrowRight size={16} />
             </button>
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ padding: '11px 20px', fontSize: 14.5 }}
+              style={{ padding: '12px 22px', fontSize: 14.5 }}
               onClick={() => onNavigate('docs')}
             >
               <BookOpen size={15} />
-              Documentation
+              How It Works
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '11px 20px', fontSize: 14.5 }}
-              onClick={() => onNavigate('faq')}
+          </div>
+
+          {/* Interactive Dashboard Preview */}
+          <div className="preview-window anim-fade-up anim-delay-1">
+            <div className="preview-topbar">
+              <div className="preview-dots">
+                <span style={{ background: '#ef4444' }} />
+                <span style={{ background: '#f59e0b' }} />
+                <span style={{ background: '#22c55e' }} />
+              </div>
+              <span className="mono">owlcast.bond/dashboard</span>
+              <span className="status-dot status-active">
+                <span className="live-dot" /> Live Preview
+              </span>
+            </div>
+
+            <div style={{ padding: 20, display: 'grid', gap: 14 }}>
+              {/* Top Stats Strip */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                  padding: '14px 16px',
+                  borderRadius: 10,
+                  background: 'linear-gradient(180deg, rgba(59,130,246,0.08), rgba(20,20,26,0.9))',
+                  border: '1px solid rgba(59, 130, 246, 0.28)',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>Live Campaign Telemetry</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    Natural typing pause &amp; automatic cooldowns active
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: 10 }}>
+                  <div className="stat-chip">
+                    <Send size={13} color="#818cf8" />
+                    <span>Total Sent:</span>
+                    <span className="stat-value">{previewSent}</span>
+                  </div>
+                  <div className="stat-chip">
+                    <Play size={13} color="#4ade80" />
+                    <span>Active:</span>
+                    <span className="stat-value">2</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sample Campaign Row */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                  gap: 12,
+                }}
+              >
+                <div className="campaign-item" style={{ margin: 0 }}>
+                  <div className="campaign-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: 14 }}>Promo Channel Loop</strong>
+                      <span className="status-dot status-active">
+                        <span className="live-dot" /> Running
+                      </span>
+                    </div>
+                  </div>
+                  <div className="campaign-stats">
+                    <span className="stat-chip">
+                      <Send size={12} color="#818cf8" /> Sent: <strong className="stat-value">{previewSent}</strong>
+                    </span>
+                    <span className="stat-chip">
+                      <Clock size={12} /> Every 3 min
+                    </span>
+                    <span className="stat-chip mono">
+                      <Hash size={12} /> 1294810293
+                    </span>
+                  </div>
+                </div>
+
+                <div className="campaign-item" style={{ margin: 0 }}>
+                  <div className="campaign-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: 14 }}>Easy 3-Step Setup</strong>
+                      <span className="pill-tag" style={{ marginBottom: 0 }}>
+                        <Sparkles size={11} /> 1 Min
+                      </span>
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                    1. Add your Discord account · 2. Write your message &amp; variations · 3.
+                    Paste channel IDs and click <strong>Create Campaign</strong>.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Feature Split with Uiverse Premium Card */}
+        <section className="feature-split anim-fade-up anim-delay-2">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="pill-tag" style={{ alignSelf: 'flex-start', marginBottom: 0 }}>
+              <ShieldCheck size={13} />
+              Built for Account Safety
+            </div>
+            <h2
+              style={{
+                margin: 0,
+                fontSize: 'clamp(24px, 3.2vw, 32px)',
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                lineHeight: 1.2,
+              }}
             >
-              <HelpCircle size={15} />
-              FAQ
-            </button>
-          </div>
-
-          {/* Live Telemetry Preview Strip */}
-          <div
-            style={{
-              marginTop: 28,
-              width: '100%',
-              maxWidth: 780,
-              background: '#0d0d11',
-              border: '1px solid #24242d',
-              borderRadius: 12,
-              padding: '18px 20px',
-              textAlign: 'left',
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-              gap: 12,
-            }}
-          >
-            <div className="stat-chip" style={{ justifyContent: 'space-between', padding: '10px 12px' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--text-secondary)' }}>
-                <Send size={14} color="#818cf8" />
-                Live Counter
-              </span>
-              <span className="stat-value">Real-time</span>
-            </div>
-            <div className="stat-chip" style={{ justifyContent: 'space-between', padding: '10px 12px' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--text-secondary)' }}>
-                <CheckCircle2 size={14} color="#4ade80" />
-                429 Backoff
-              </span>
-              <span className="stat-value">Automatic</span>
-            </div>
-            <div className="stat-chip" style={{ justifyContent: 'space-between', padding: '10px 12px' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--text-secondary)' }}>
-                <Lock size={14} color="#60a5fa" />
-                Token Vault
-              </span>
-              <span className="stat-value">AES-256-GCM</span>
-            </div>
-          </div>
-        </section>
-
-        {/* Feature Grid */}
-        <section
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-            gap: 16,
-          }}
-        >
-          <div className="card">
-            <Lock size={20} color="#818cf8" style={{ marginBottom: 10 }} />
-            <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>AES-256-GCM Token Vault</h3>
-            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Discord tokens are encrypted at rest with a 256-bit key and never returned unmasked
-              to the browser.
+              Everything You Need in One Clean Dashboard
+            </h2>
+            <p style={{ margin: 0, fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+              No complicated scripts or terminal windows. Manage multiple Discord accounts, rotate
+              through message variations, pause or test-send anytime, and track every message sent
+              from your browser.
             </p>
-          </div>
 
-          <div className="card">
-            <ShieldCheck size={20} color="#4ade80" style={{ marginBottom: 10 }} />
-            <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>DDoS &amp; Turnstile Shield</h3>
-            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Per-IP token-bucket rate limiting, IP-bound sessions, strict CSP headers, and
-              Cloudflare Turnstile CAPTCHA.
-            </p>
-          </div>
-
-          <div className="card">
-            <Zap size={20} color="#60a5fa" style={{ marginBottom: 10 }} />
-            <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>429 Backoff &amp; Jitter</h3>
-            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Respects Discord&apos;s <span className="mono">X-RateLimit-Reset-After</span> and
-              <span className="mono"> Retry-After</span> headers automatically without stopping
-              campaigns.
-            </p>
-          </div>
-
-          <div className="card">
-            <Activity size={20} color="#fbbf24" style={{ marginBottom: 10 }} />
-            <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>Live Sent Telemetry</h3>
-            <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Track exact messages sent per campaign, daily usage countdowns, and real-time delivery
-              logs from one bench.
-            </p>
-          </div>
-        </section>
-
-        {/* How it works */}
-        <section className="card">
-          <h2 className="card-title" style={{ marginBottom: 14 }}>
-            How Owlcast Works
-          </h2>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: 14,
-            }}
-          >
-            <div className="account-item" style={{ alignItems: 'flex-start', flexDirection: 'column' }}>
-              <span className="pill-tag" style={{ marginBottom: 4 }}>1. Sign In</span>
-              <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Invite-only login with generated credentials, IP-bound sessions, and Turnstile.
+            <div style={{ display: 'grid', gap: 10, marginTop: 4 }}>
+              <div className="account-item">
+                <div>
+                  <div className="account-name">Human-Like Timing &amp; Typing Pulse</div>
+                  <div className="account-sub" style={{ whiteSpace: 'normal' }}>
+                    Slightly varies every delay and shows a natural typing indicator before sending.
+                  </div>
+                </div>
+              </div>
+              <div className="account-item">
+                <div>
+                  <div className="account-name">Automatic Slowmode &amp; Cooldown Protection</div>
+                  <div className="account-sub" style={{ whiteSpace: 'normal' }}>
+                    Waits out channel cooldowns automatically and pauses if your account is
+                    challenged.
+                  </div>
+                </div>
+              </div>
+              <div className="account-item">
+                <div>
+                  <div className="account-name">Edit, Pause &amp; Test-Send Anytime</div>
+                  <div className="account-sub" style={{ whiteSpace: 'normal' }}>
+                    Update messages or channel IDs on the fly, or click Run Now to test instantly.
+                  </div>
+                </div>
               </div>
             </div>
-            <div className="account-item" style={{ alignItems: 'flex-start', flexDirection: 'column' }}>
-              <span className="pill-tag" style={{ marginBottom: 4 }}>2. Connect Account</span>
-              <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Add your Discord token—Owlcast verifies it via <span className="mono">/users/@me</span>{' '}
-                and encrypts it.
-              </div>
-            </div>
-            <div className="account-item" style={{ alignItems: 'flex-start', flexDirection: 'column' }}>
-              <span className="pill-tag" style={{ marginBottom: 4 }}>3. Cast Campaign</span>
-              <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                Paste target channel IDs, set your delay &amp; message variations, and watch live
-                sent counts climb.
-              </div>
-            </div>
+          </div>
+
+          <div className="anim-float">
+            <PremiumRibbonCard
+              onAction={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
+            />
           </div>
         </section>
       </main>

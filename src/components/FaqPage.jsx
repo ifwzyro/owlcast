@@ -1,31 +1,36 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
+import { WandIcon } from './WizardIcons.jsx';
 
 const FAQ_ITEMS = [
   {
+    q: 'How do I get access to Owlcast?',
+    a: 'Owlcast is invite-only. Once you receive your invite email and generated password, go to the Sign In page to access your dashboard.',
+  },
+  {
     q: 'Is Owlcast safe for my Discord account?',
-    a: 'Owlcast uses a Go-based per-account mutex, randomized interval jitter (±20% default), human typing indicators, proactive X-RateLimit-Reset-After pacing, automatic 429 Retry-After backoff, and an auto-pause circuit breaker on 401 or captcha responses.',
+    a: 'Yes. Owlcast adds natural random timing around your delay, simulates a short typing indicator before posting, automatically waits out channel slowmodes and cooldowns, and pauses immediately if Discord ever asks for verification.',
   },
   {
-    q: 'Why is the backend written in Go instead of JavaScript?',
-    a: 'Go gives Owlcast a single compiled binary with strict typing, native AES-256-GCM encryption, goroutine-safe per-account rate gates, and low-overhead HTTP timeouts without Node runtime or prototype-pollution risks.',
+    q: 'Do my campaigns keep running if I close my browser?',
+    a: 'Yes. Once you start a campaign, it runs continuously on the server 24/7 even if you close the tab or turn off your PC, until you click Pause or Delete.',
   },
   {
-    q: 'How does DDoS and bot protection work?',
-    a: 'The Go router enforces per-IP token-bucket rate limiting (strict on /api/auth/login and /api/auth/register), strict CSP and framing security headers, request body size caps, and Cloudflare Turnstile CAPTCHA verification when configured.',
+    q: 'How do I find my Discord token and target Channel IDs?',
+    a: 'Open the Docs page or click Tutorial on your dashboard for a quick step-by-step guide. In short: copy your authorization token from browser DevTools (Network tab) and enable Developer Mode in Discord to right-click any channel and Copy Channel ID.',
   },
   {
-    q: 'Can I host Owlcast on Vercel and run campaigns 24/7?',
-    a: 'The frontend, authentication, Google OAuth, and Go API routes deploy directly to Vercel via api/index.go and vercel.json. However, Vercel serverless functions are stateless and time-limited per request—so 24/7 continuous background sending requires running owlcast.exe (or go run ./cmd/owlcast) on an always-on machine or VPS.',
+    q: 'Can I rotate different messages and send to multiple channels?',
+    a: 'Yes. You can add up to 10 message variations in Rotation (random order) or Sequence (in order) mode, and paste multiple Channel IDs (one per line) in a single campaign.',
   },
   {
-    q: 'How are my Discord tokens stored?',
-    a: 'Tokens are encrypted with AES-256-GCM using your server secret key before being written to disk, and only a masked preview (first 6 and last 6 characters) is ever returned to the dashboard UI.',
+    q: 'What is the difference between Unlimited and a daily message limit?',
+    a: 'Accounts with Unlimited access (∞) have no daily sending cap. If your invite has a custom daily limit (for example 500 messages/day), your dashboard shows exactly how many messages you have left today and resets automatically at midnight.',
   },
   {
-    q: 'How do I get an account or invite users?',
-    a: 'Owlcast is strictly invite-only with no public registration. Only the bound admin (altzyroop@gmail.com) can invite users from the Admin Panel, which generates a random 14-character password and supports optional IP locking.',
+    q: 'What happens when my invite duration expires?',
+    a: 'When a time-limited invite expires, your running campaigns are automatically paused so nothing unexpected happens. Reach out to renew or extend your invite anytime.',
   },
 ];
 
@@ -38,11 +43,15 @@ export function FaqPage({ onNavigate, isAuthenticated }) {
 
       <main className="main-container" style={{ maxWidth: 820 }}>
         <section className="card card-highlight">
+          <div className="pill-tag">
+            <WandIcon size={13} />
+            Help Center
+          </div>
           <h1 className="card-title" style={{ fontSize: 24, marginBottom: 6 }}>
             Frequently Asked Questions
           </h1>
           <p className="card-subtitle">
-            Answers about account safety, Go architecture, DDoS protection, and hosting.
+            Quick answers about getting started, account safety, campaigns, and daily limits.
           </p>
         </section>
 

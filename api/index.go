@@ -263,10 +263,12 @@ type User struct {
 	Name         string `json:"name"`
 	Avatar       string `json:"avatar"`
 	PasswordHash string `json:"passwordHash,omitempty"`
-	Role         string `json:"role"`      // "admin" | "user"
-	BoundIP      string `json:"boundIp"`   // optional or auto-bound IP lock
-	Revoked      bool   `json:"revoked"`   // true if access revoked by admin
-	InvitedBy    string `json:"invitedBy"` // admin email
+	Role         string `json:"role"`       // "admin" | "user"
+	BoundIP      string `json:"boundIp"`    // optional or auto-bound IP lock
+	Revoked      bool   `json:"revoked"`    // true if access revoked by admin
+	ExpiresAt    string `json:"expiresAt"`  // RFC3339 timestamp or empty for lifetime
+	DailyLimit   int    `json:"dailyLimit"` // 0 = unlimited
+	InvitedBy    string `json:"invitedBy"`  // admin email
 	Provider     string `json:"provider"`
 	Plan         string `json:"plan"`
 	Language     string `json:"language"`
@@ -278,10 +280,12 @@ type PublicUser struct {
 	Email     string `json:"email"`
 	Name      string `json:"name"`
 	Avatar    string `json:"avatar"`
-	Role      string `json:"role"`
-	BoundIP   string `json:"boundIp"`
-	Revoked   bool   `json:"revoked"`
-	InvitedBy string `json:"invitedBy"`
+	Role       string `json:"role"`
+	BoundIP    string `json:"boundIp"`
+	Revoked    bool   `json:"revoked"`
+	ExpiresAt  string `json:"expiresAt"`
+	DailyLimit int    `json:"dailyLimit"`
+	InvitedBy  string `json:"invitedBy"`
 	Provider  string `json:"provider"`
 	Plan      string `json:"plan"`
 	Language  string `json:"language"`
@@ -298,10 +302,12 @@ func (u User) Public() PublicUser {
 		Email:     u.Email,
 		Name:      u.Name,
 		Avatar:    u.Avatar,
-		Role:      role,
-		BoundIP:   u.BoundIP,
-		Revoked:   u.Revoked,
-		InvitedBy: u.InvitedBy,
+		Role:       role,
+		BoundIP:    u.BoundIP,
+		Revoked:    u.Revoked,
+		ExpiresAt:  u.ExpiresAt,
+		DailyLimit: u.DailyLimit,
+		InvitedBy:  u.InvitedBy,
 		Provider:  u.Provider,
 		Plan:      u.Plan,
 		Language:  u.Language,
@@ -645,6 +651,8 @@ type SenderEngine struct {
 	active  map[string]bool
 	gatesMu sync.Mutex
 	gates   map[string]*AccountGate
+	ctxMu   sync.RWMutex
+	bgCtx   context.Context
 }
 
 func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
@@ -884,7 +892,19 @@ func isWithinDailyWindow(c Campaign) bool {
 	return hhmm >= c.WindowStart || hhmm <= c.WindowEnd
 }
 
+func (e *SenderEngine) Context() context.Context {
+	e.ctxMu.RLock()
+	defer e.ctxMu.RUnlock()
+	if e.bgCtx != nil {
+		return e.bgCtx
+	}
+	return context.Background()
+}
+
 func (e *SenderEngine) Start(ctx context.Context) {
+	e.ctxMu.Lock()
+	e.bgCtx = ctx
+	e.ctxMu.Unlock()
 	ticker := time.NewTicker(1 * time.Second)
 	go func() {
 		defer ticker.Stop()
@@ -899,7 +919,51 @@ func (e *SenderEngine) Start(ctx context.Context) {
 	}()
 }
 
+func isUserExpired(u User) bool {
+	if u.Role == "admin" || strings.EqualFold(u.Email, AdminEmail) || strings.TrimSpace(u.ExpiresAt) == "" {
+		return false
+	}
+	exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
+	if err != nil {
+		return false
+	}
+	return time.Now().UTC().After(exp)
+}
+
+func revokeExpiredUsers(store *Store) {
+	var expiredIDs map[string]bool
+	store.Read(func(db Database) {
+		for _, u := range db.Users {
+			if !u.Revoked && isUserExpired(u) {
+				if expiredIDs == nil {
+					expiredIDs = make(map[string]bool)
+				}
+				expiredIDs[u.ID] = true
+			}
+		}
+	})
+	if len(expiredIDs) == 0 {
+		return
+	}
+	_ = store.Update(func(db *Database) {
+		for i := range db.Users {
+			if expiredIDs[db.Users[i].ID] {
+				db.Users[i].Revoked = true
+			}
+		}
+		for i := range db.Campaigns {
+			if expiredIDs[db.Campaigns[i].UserID] && db.Campaigns[i].Status == "running" {
+				msg := "Invite duration expired — campaign paused."
+				db.Campaigns[i].Status = "paused"
+				db.Campaigns[i].NextRunAt = nil
+				db.Campaigns[i].LastError = &msg
+			}
+		}
+	})
+}
+
 func (e *SenderEngine) Tick(ctx context.Context) {
+	revokeExpiredUsers(e.store)
 	var dueIDs []string
 	now := time.Now()
 	e.store.Read(func(db Database) {
@@ -939,6 +1003,11 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 
 	var camp *Campaign
 	var acc *DiscordAccount
+	var owner *User
+	var todaySent int
+	now := time.Now()
+	startOfDay := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+
 	e.store.Read(func(db Database) {
 		for i := range db.Campaigns {
 			if db.Campaigns[i].ID == campaignID {
@@ -955,10 +1024,39 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 					break
 				}
 			}
+			for i := range db.Users {
+				if db.Users[i].ID == camp.UserID {
+					uCopy := db.Users[i]
+					owner = &uCopy
+					break
+				}
+			}
+			if owner != nil && owner.DailyLimit > 0 {
+				for _, l := range db.Logs {
+					if l.UserID == owner.ID && l.Status == "sent" {
+						if ts, err := time.Parse(time.RFC3339Nano, l.Timestamp); err == nil && !ts.Before(startOfDay) {
+							todaySent++
+						}
+					}
+				}
+			}
 		}
 	})
 
 	if camp == nil || camp.Status != "running" {
+		return
+	}
+	if owner != nil && owner.DailyLimit > 0 && todaySent >= owner.DailyLimit {
+		nextMidnight := startOfDay.Add(24 * time.Hour).UTC().Format(time.RFC3339Nano)
+		msg := fmt.Sprintf("Daily limit (%d) reached — resumes after midnight reset.", owner.DailyLimit)
+		_ = e.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == campaignID {
+					db.Campaigns[i].NextRunAt = &nextMidnight
+					db.Campaigns[i].LastError = &msg
+				}
+			}
+		})
 		return
 	}
 	if acc == nil {
@@ -1555,6 +1653,10 @@ func (s *Server) authenticate(r *http.Request) (*User, bool) {
 	if found == nil || found.Revoked {
 		return nil, false
 	}
+	if isUserExpired(*found) {
+		go revokeExpiredUsers(s.store)
+		return nil, false
+	}
 	if found.BoundIP != "" && found.BoundIP != ip {
 		return nil, false
 	}
@@ -1655,7 +1757,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "Invalid email or password.")
 		return
 	}
-	if matched.Revoked {
+	if matched.Revoked || isUserExpired(*matched) {
+		if isUserExpired(*matched) {
+			go revokeExpiredUsers(s.store)
+			writeError(w, http.StatusForbidden, "Your invite has expired and been revoked.")
+			return
+		}
 		writeError(w, http.StatusForbidden, "Your invite has been revoked by the administrator.")
 		return
 	}
@@ -1742,10 +1849,12 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin 
 
 	case http.MethodPost:
 		var body struct {
-			Email   string `json:"email"`
-			Name    string `json:"name"`
-			BoundIP string `json:"boundIp"`
-			Plan    string `json:"plan"`
+			Email        string `json:"email"`
+			Name         string `json:"name"`
+			BoundIP      string `json:"boundIp"`
+			Plan         string `json:"plan"`
+			DurationDays int    `json:"durationDays"`
+			DailyLimit   int    `json:"dailyLimit"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request body")
@@ -1792,6 +1901,14 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin 
 					return
 				}
 			}
+			expiresAt := ""
+			if body.DurationDays > 0 {
+				expiresAt = time.Now().UTC().Add(time.Duration(body.DurationDays) * 24 * time.Hour).Format(time.RFC3339)
+			}
+			dailyLimit := body.DailyLimit
+			if dailyLimit < 0 {
+				dailyLimit = 0
+			}
 			created = User{
 				ID:           NewID(),
 				Email:        email,
@@ -1801,6 +1918,8 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin 
 				Role:         "user",
 				BoundIP:      strings.TrimSpace(body.BoundIP),
 				Revoked:      false,
+				ExpiresAt:    expiresAt,
+				DailyLimit:   dailyLimit,
 				InvitedBy:    admin.Email,
 				Provider:     "invite",
 				Plan:         plan,
@@ -1829,8 +1948,10 @@ func (s *Server) handleAdminUserByID(w http.ResponseWriter, r *http.Request, _ *
 	switch r.Method {
 	case http.MethodPatch:
 		var body struct {
-			Action  string  `json:"action"` // reset_password | toggle_revoke | set_ip
-			BoundIP *string `json:"boundIp"`
+			Action       string  `json:"action"` // reset_password | toggle_revoke | set_ip | set_duration | set_daily_limit
+			BoundIP      *string `json:"boundIp"`
+			DurationDays int     `json:"durationDays"`
+			DailyLimit   int     `json:"dailyLimit"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request")
@@ -1869,6 +1990,19 @@ func (s *Server) handleAdminUserByID(w http.ResponseWriter, r *http.Request, _ *
 				case "set_ip":
 					if body.BoundIP != nil {
 						db.Users[i].BoundIP = strings.TrimSpace(*body.BoundIP)
+					}
+				case "set_duration":
+					if body.DurationDays <= 0 {
+						db.Users[i].ExpiresAt = ""
+					} else {
+						db.Users[i].ExpiresAt = time.Now().UTC().Add(time.Duration(body.DurationDays) * 24 * time.Hour).Format(time.RFC3339)
+					}
+					db.Users[i].Revoked = false
+				case "set_daily_limit":
+					if body.DailyLimit <= 0 {
+						db.Users[i].DailyLimit = 0
+					} else {
+						db.Users[i].DailyLimit = body.DailyLimit
 					}
 				default:
 					errMsg = "Unknown action."
@@ -2065,6 +2199,19 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user 
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func dedupeStrings(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	var out []string
+	for _, item := range items {
+		t := strings.TrimSpace(item)
+		if t != "" && !seen[t] {
+			seen[t] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *User) {
 	switch r.Method {
 	case http.MethodGet:
@@ -2093,9 +2240,10 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 			list = []Campaign{}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"campaigns": list,
-			"totalSent": totalSent,
-			"dailySent": dailySent,
+			"campaigns":  list,
+			"totalSent":  totalSent,
+			"dailySent":  dailySent,
+			"dailyLimit": user.DailyLimit,
 		})
 
 	case http.MethodPost:
@@ -2138,12 +2286,7 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 			writeError(w, http.StatusBadRequest, "At least one message is required.")
 			return
 		}
-		var cleanChannels []string
-		for _, ch := range body.TargetChannels {
-			if t := strings.TrimSpace(ch); t != "" {
-				cleanChannels = append(cleanChannels, t)
-			}
-		}
+		cleanChannels := dedupeStrings(body.TargetChannels)
 		if len(cleanChannels) == 0 {
 			writeError(w, http.StatusBadRequest, "At least one target channel ID is required.")
 			return
@@ -2236,7 +2379,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			writeError(w, http.StatusNotFound, "Campaign not found.")
 			return
 		}
-		go s.engine.processCampaign(r.Context(), id)
+		go s.engine.processCampaign(s.engine.Context(), id)
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
@@ -2270,12 +2413,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 				cleanMsgs = append(cleanMsgs, t)
 			}
 		}
-		var cleanChannels []string
-		for _, ch := range body.TargetChannels {
-			if t := strings.TrimSpace(ch); t != "" {
-				cleanChannels = append(cleanChannels, t)
-			}
-		}
+		cleanChannels := dedupeStrings(body.TargetChannels)
 		if strings.TrimSpace(body.Name) == "" || len(cleanMsgs) == 0 || len(cleanChannels) == 0 {
 			writeError(w, http.StatusBadRequest, "Name, messages, and target channels are required.")
 			return
@@ -2418,11 +2556,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, _ *http.Request, user *U
 		logs = []ActivityLog{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"accounts":  accounts,
-		"campaigns": campaigns,
-		"totalSent": totalSent,
-		"dailySent": dailySent,
-		"logs":      logs,
+		"accounts":   accounts,
+		"campaigns":  campaigns,
+		"totalSent":  totalSent,
+		"dailySent":  dailySent,
+		"dailyLimit": user.DailyLimit,
+		"logs":       logs,
 	})
 }
 
