@@ -54,6 +54,14 @@ export const api = {
   adminUpdateUser: (id, payload) =>
     request(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: 'DELETE' }),
+  createTicket: (payload) =>
+    request('/api/tickets', { method: 'POST', body: JSON.stringify(payload) }),
+  lookupTicket: (id, email) =>
+    request(`/api/tickets/lookup?id=${encodeURIComponent(id)}&email=${encodeURIComponent(email)}`),
+  adminListTickets: () => request('/api/admin/tickets'),
+  adminUpdateTicket: (id, payload) =>
+    request(`/api/admin/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminDeleteTicket: (id) => request(`/api/admin/tickets/${id}`, { method: 'DELETE' }),
   getDashboard: () => request('/api/dashboard'),
   getAccounts: () => request('/api/accounts'),
   addAccount: (token) =>

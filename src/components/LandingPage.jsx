@@ -12,9 +12,11 @@ import {
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
 import { ArcaneAccessCard } from './ArcaneAccessCard.jsx';
+import { TicketModal } from './TicketModal.jsx';
 
 export function LandingPage({ onNavigate, isAuthenticated }) {
   const [previewSent, setPreviewSent] = useState(142);
+  const [showTicket, setShowTicket] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -78,16 +80,15 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
               zIndex: 1,
             }}
           >
-            <a
-              href="https://discord.com/users/1431160313071271972"
-              target="_blank"
-              rel="noopener noreferrer"
+            <button
+              type="button"
               className="btn btn-primary"
-              style={{ padding: '12px 24px', fontSize: 14.5, textDecoration: 'none' }}
+              style={{ padding: '12px 24px', fontSize: 14.5 }}
+              onClick={() => setShowTicket(true)}
             >
-              Get Access
+              Ask Access
               <ArrowRight size={16} />
-            </a>
+            </button>
             <button
               type="button"
               className="btn btn-secondary"
@@ -261,6 +262,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
           <div className="anim-float">
             <ArcaneAccessCard
               isAuthenticated={isAuthenticated}
+              onAskAccess={() => setShowTicket(true)}
               onAction={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             />
           </div>
@@ -404,6 +406,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
         </div>
         © {new Date().getFullYear()} Owlcast. All rights reserved.
       </footer>
+      {showTicket && <TicketModal onClose={() => setShowTicket(false)} />}
     </div>
   );
 }

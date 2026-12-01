@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ChevronDown, ChevronUp, Plus, Trash2, HelpCircle } from 'lucide-react';
+import { X, ChevronDown, Plus, Trash2, HelpCircle } from 'lucide-react';
 import { api } from '../api.js';
 
 export function CreateCampaignModal({ accounts, initialCampaign = null, onClose, onCreated }) {
@@ -348,14 +348,19 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
               onClick={() => setShowChannelHelp(!showChannelHelp)}
             >
               <span>How do I get channel IDs?</span>
-              {showChannelHelp ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <ChevronDown
+                size={16}
+                className={`accordion-chevron ${showChannelHelp ? 'open' : ''}`}
+              />
             </button>
-            {showChannelHelp && (
-              <div className="accordion-body">
-                In Discord: User Settings → Advanced → enable <strong>Developer Mode</strong>. Then
-                right-click any channel and select <strong>Copy Channel ID</strong>.
+            <div className={`accordion-collapse ${showChannelHelp ? 'open' : ''}`}>
+              <div className="accordion-collapse-inner">
+                <div className="accordion-body">
+                  In Discord: User Settings → Advanced → enable <strong>Developer Mode</strong>. Then
+                  right-click any channel and select <strong>Copy Channel ID</strong>.
+                </div>
               </div>
-            )}
+            </div>
           </div>
 
           <div className="accordion">
@@ -365,46 +370,106 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
               onClick={() => setShowAdvanced(!showAdvanced)}
             >
               <span>Advanced Settings (Account Safety)</span>
-              {showAdvanced ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              <ChevronDown
+                size={16}
+                className={`accordion-chevron ${showAdvanced ? 'open' : ''}`}
+              />
             </button>
-            {showAdvanced && (
-              <div className="accordion-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div>
-                  <label className="form-label" style={{ display: 'block', marginBottom: 4 }}>
-                    Random Interval Jitter ({jitterPercent}%)
-                  </label>
-                  <input
-                    type="range"
-                    min={0}
-                    max={50}
-                    value={jitterPercent}
-                    onChange={(e) => setJitterPercent(Number(e.target.value))}
-                    style={{ width: '100%' }}
-                  />
-                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                    Randomizes delay so sends never look robotic.
-                  </span>
+            <div className={`accordion-collapse ${showAdvanced ? 'open' : ''}`}>
+              <div className="accordion-collapse-inner">
+                <div
+                  className="accordion-body"
+                  style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 8,
+                      background: '#0d0d12',
+                      border: '1px solid #202029',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: 8,
+                      }}
+                    >
+                      <span className="form-label" style={{ fontSize: 12.5 }}>
+                        Random Interval Jitter
+                      </span>
+                      <span className="stat-chip mono" style={{ padding: '2px 8px', fontSize: 11.5 }}>
+                        ±{jitterPercent}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={50}
+                      className="owl-range"
+                      value={jitterPercent}
+                      style={{
+                        background: `linear-gradient(90deg, #3b82f6 ${jitterPercent * 2}%, #23232d ${jitterPercent * 2}%)`,
+                      }}
+                      onChange={(e) => setJitterPercent(Number(e.target.value))}
+                    />
+                    <span style={{ display: 'block', marginTop: 6, fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Randomizes delay so sends never look robotic.
+                    </span>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '9px 12px',
+                      borderRadius: 8,
+                      background: '#0d0d12',
+                      border: '1px solid #202029',
+                    }}
+                  >
+                    <span style={{ color: '#e4e4e7', fontSize: 12.5 }}>
+                      Simulate typing indicator before sending
+                    </span>
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={typingSimulation}
+                        onChange={(e) => setTypingSimulation(e.target.checked)}
+                      />
+                      <span className="slider" />
+                    </label>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '9px 12px',
+                      borderRadius: 8,
+                      background: '#0d0d12',
+                      border: '1px solid #202029',
+                    }}
+                  >
+                    <span style={{ color: '#e4e4e7', fontSize: 12.5 }}>
+                      Auto-pause on 401 / captcha challenge
+                    </span>
+                    <label className="switch">
+                      <input
+                        type="checkbox"
+                        checked={autoPauseOnError}
+                        onChange={(e) => setAutoPauseOnError(e.target.checked)}
+                      />
+                      <span className="slider" />
+                    </label>
+                  </div>
                 </div>
-
-                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span>Simulate typing indicator before sending</span>
-                  <input
-                    type="checkbox"
-                    checked={typingSimulation}
-                    onChange={(e) => setTypingSimulation(e.target.checked)}
-                  />
-                </label>
-
-                <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                  <span>Auto-pause on 401 / captcha challenge</span>
-                  <input
-                    type="checkbox"
-                    checked={autoPauseOnError}
-                    onChange={(e) => setAutoPauseOnError(e.target.checked)}
-                  />
-                </label>
               </div>
-            )}
+            </div>
           </div>
 
           <div className="modal-footer">
@@ -424,14 +489,21 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
         {showWebhookHelp && (
           <div className="modal-backdrop" onClick={() => setShowWebhookHelp(false)}>
             <div
-              className="modal-panel"
-              style={{ maxWidth: 440 }}
+              className="modal-panel anim-fade-up"
+              style={{
+                maxWidth: 460,
+                border: '1px solid rgba(99, 102, 241, 0.32)',
+                background: 'linear-gradient(180deg, #171722 0%, #111115 100%)',
+              }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="modal-header">
+              <div className="modal-header" style={{ marginBottom: 14 }}>
                 <div>
+                  <div className="pill-tag" style={{ marginBottom: 8 }}>
+                    📩 DM Logging Guide
+                  </div>
                   <h3 className="modal-title">How to Create a Discord Webhook</h3>
-                  <p className="modal-desc">Takes 15 seconds in any Discord server you own.</p>
+                  <p className="modal-desc">Takes 15 seconds in any server you own.</p>
                 </div>
                 <button
                   type="button"
@@ -442,30 +514,106 @@ export function CreateCampaignModal({ accounts, initialCampaign = null, onClose,
                   <X size={16} />
                 </button>
               </div>
-              <ol
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
+                {[
+                  {
+                    n: '1',
+                    title: 'Pick a Log Channel',
+                    desc: 'Open your Discord server (or create a private server for your logs).',
+                  },
+                  {
+                    n: '2',
+                    title: 'Open Channel Integrations',
+                    desc: (
+                      <>
+                        Right-click the channel → <span className="stat-chip mono" style={{ padding: '1px 6px', fontSize: 11.5 }}>Edit Channel</span> → <span className="stat-chip mono" style={{ padding: '1px 6px', fontSize: 11.5 }}>Integrations</span>
+                      </>
+                    ),
+                  },
+                  {
+                    n: '3',
+                    title: 'Create a Webhook',
+                    desc: (
+                      <>
+                        Click <span className="stat-chip mono" style={{ padding: '1px 6px', fontSize: 11.5 }}>Webhooks</span> → <span className="stat-chip mono" style={{ padding: '1px 6px', fontSize: 11.5 }}>New Webhook</span>
+                      </>
+                    ),
+                  },
+                  {
+                    n: '4',
+                    title: 'Copy & Paste URL',
+                    desc: (
+                      <>
+                        Click <span className="stat-chip mono" style={{ padding: '1px 6px', fontSize: 11.5 }}>Copy Webhook URL</span> and paste it into the DM Logging field.
+                      </>
+                    ),
+                  },
+                ].map((step) => (
+                  <div
+                    key={step.n}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: 12,
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: '#0d0d12',
+                      border: '1px solid #22222b',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 24,
+                        height: 24,
+                        borderRadius: 999,
+                        background: 'rgba(59, 130, 246, 0.16)',
+                        border: '1px solid rgba(59, 130, 246, 0.35)',
+                        color: '#60a5fa',
+                        fontSize: 12,
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                        marginTop: 1,
+                      }}
+                    >
+                      {step.n}
+                    </span>
+                    <div style={{ fontSize: 12.5, lineHeight: 1.55 }}>
+                      <div style={{ fontWeight: 600, color: '#f4f4f5', marginBottom: 2 }}>
+                        {step.title}
+                      </div>
+                      <div style={{ color: 'var(--text-secondary)' }}>{step.desc}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div
+                className="mono"
                 style={{
-                  margin: 0,
-                  paddingLeft: 20,
-                  color: 'var(--text-secondary)',
-                  fontSize: 13.5,
-                  lineHeight: 1.75,
+                  marginTop: 12,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  background: '#0b0b0f',
+                  border: '1px dashed #2a2a36',
+                  fontSize: 11.5,
+                  color: '#93c5fd',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
                 }}
               >
-                <li>Open your Discord server (or create a private server for logs).</li>
-                <li>
-                  Right-click the channel you want logs sent to → <strong>Edit Channel</strong>.
-                </li>
-                <li>
-                  Go to <strong>Integrations → Webhooks → New Webhook</strong>.
-                </li>
-                <li>
-                  Click <strong>Copy Webhook URL</strong> and paste it into the DM Logging field.
-                </li>
-              </ol>
-              <div className="modal-footer">
+                Example: https://discord.com/api/webhooks/123456.../abcdef...
+              </div>
+
+              <div className="modal-footer" style={{ marginTop: 16 }}>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-primary"
+                  style={{ width: '100%' }}
                   onClick={() => setShowWebhookHelp(false)}
                 >
                   Got it

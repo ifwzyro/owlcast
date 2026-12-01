@@ -26,6 +26,7 @@ import { LANGUAGES, t } from '../i18n.js';
 import { OwlWizardLogo, WandIcon } from './WizardIcons.jsx';
 import { AddAccountModal } from './AddAccountModal.jsx';
 import { CreateCampaignModal } from './CreateCampaignModal.jsx';
+import { TicketModal } from './TicketModal.jsx';
 
 function formatRelativeNext(iso) {
   if (!iso) return '—';
@@ -86,6 +87,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState(null);
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
+  const [showSupportTicket, setShowSupportTicket] = useState(false);
   const [showTutorial, setShowTutorial] = useState(
     () => localStorage.getItem('owlcast_hide_tutorial') !== '1'
   );
@@ -1025,6 +1027,13 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               >
                 FAQ
               </button>
+              <button
+                type="button"
+                onClick={() => setShowSupportTicket(true)}
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 12.5 }}
+              >
+                Support
+              </button>
             </>
           )}
         </div>
@@ -1074,6 +1083,14 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             loadAll();
             showToast(editingCampaign ? 'Campaign updated' : 'Campaign created & started');
           }}
+        />
+      )}
+
+      {showSupportTicket && (
+        <TicketModal
+          defaultEmail={user.email}
+          defaultCategory="support"
+          onClose={() => setShowSupportTicket(false)}
         />
       )}
     </div>

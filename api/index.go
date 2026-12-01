@@ -395,11 +395,24 @@ type ActivityLog struct {
 	Timestamp       string `json:"timestamp"`
 }
 
+type Ticket struct {
+	ID         string `json:"id"`
+	Email      string `json:"email"`
+	Subject    string `json:"subject"`
+	Category   string `json:"category"` // "access" | "support"
+	Message    string `json:"message"`
+	Status     string `json:"status"` // "open" | "replied" | "approved" | "closed"
+	AdminReply string `json:"adminReply,omitempty"`
+	CreatedAt  string `json:"createdAt"`
+	UpdatedAt  string `json:"updatedAt"`
+}
+
 type Database struct {
 	Users     []User           `json:"users"`
 	Accounts  []DiscordAccount `json:"accounts"`
 	Campaigns []Campaign       `json:"campaigns"`
 	Logs      []ActivityLog    `json:"logs"`
+	Tickets   []Ticket         `json:"tickets"`
 }
 
 type Store struct {
@@ -2868,6 +2881,260 @@ func (s *Server) handleDashboard(w http.ResponseWriter, _ *http.Request, user *U
 	})
 }
 
+func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var body struct {
+		Email    string `json:"email"`
+		Subject  string `json:"subject"`
+		Category string `json:"category"`
+		Message  string `json:"message"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	email := strings.ToLower(strings.TrimSpace(body.Email))
+	subject := strings.TrimSpace(body.Subject)
+	message := strings.TrimSpace(body.Message)
+	category := strings.TrimSpace(body.Category)
+	if category != "support" {
+		category = "access"
+	}
+	if !emailRegex.MatchString(email) {
+		writeError(w, http.StatusBadRequest, "Please enter a valid email address.")
+		return
+	}
+	if subject == "" {
+		writeError(w, http.StatusBadRequest, "Subject is required.")
+		return
+	}
+	if message == "" {
+		writeError(w, http.StatusBadRequest, "Please enter a message explaining your request.")
+		return
+	}
+
+	nowStr := time.Now().UTC().Format(time.RFC3339)
+	ticket := Ticket{
+		ID:        "TCK-" + strings.ToUpper(NewID()[:6]),
+		Email:     email,
+		Subject:   subject,
+		Category:  category,
+		Message:   message,
+		Status:    "open",
+		CreatedAt: nowStr,
+		UpdatedAt: nowStr,
+	}
+	_ = s.store.Update(func(db *Database) {
+		db.Tickets = append([]Ticket{ticket}, db.Tickets...)
+	})
+	writeJSON(w, http.StatusCreated, map[string]any{"ticket": ticket})
+}
+
+func (s *Server) handleLookupTicket(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	id := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("id")))
+	email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
+	if id == "" || email == "" {
+		writeError(w, http.StatusBadRequest, "Ticket ID and email are required.")
+		return
+	}
+	var found *Ticket
+	s.store.Read(func(db Database) {
+		for i := range db.Tickets {
+			if db.Tickets[i].ID == id && strings.EqualFold(db.Tickets[i].Email, email) {
+				tCopy := db.Tickets[i]
+				found = &tCopy
+				break
+			}
+		}
+	})
+	if found == nil {
+		writeError(w, http.StatusNotFound, "Ticket not found for that ID and email.")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ticket": found})
+}
+
+func (s *Server) handleAdminTickets(w http.ResponseWriter, _ *http.Request, _ *User) {
+	var list []Ticket
+	s.store.Read(func(db Database) {
+		list = append(list, db.Tickets...)
+	})
+	if list == nil {
+		list = []Ticket{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tickets": list})
+}
+
+func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, admin *User) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/admin/tickets/")
+	switch r.Method {
+	case http.MethodPatch:
+		var body struct {
+			Action       string `json:"action"` // reply | grant_access | close
+			Reply        string `json:"reply"`
+			DurationDays int    `json:"durationDays"`
+			DailyLimit   int    `json:"dailyLimit"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request")
+			return
+		}
+
+		var updatedTicket *Ticket
+		var invitedUser *PublicUser
+		var generatedPassword string
+		var errMsg string
+
+		_ = s.store.Update(func(db *Database) {
+			var tIdx = -1
+			for i := range db.Tickets {
+				if db.Tickets[i].ID == id {
+					tIdx = i
+					break
+				}
+			}
+			if tIdx == -1 {
+				return
+			}
+
+			nowStr := time.Now().UTC().Format(time.RFC3339)
+			t := &db.Tickets[tIdx]
+
+			switch body.Action {
+			case "reply":
+				if strings.TrimSpace(body.Reply) == "" {
+					errMsg = "Reply message cannot be empty."
+					return
+				}
+				t.AdminReply = strings.TrimSpace(body.Reply)
+				t.Status = "replied"
+				t.UpdatedAt = nowStr
+
+			case "close":
+				if strings.TrimSpace(body.Reply) != "" {
+					t.AdminReply = strings.TrimSpace(body.Reply)
+				}
+				t.Status = "closed"
+				t.UpdatedAt = nowStr
+
+			case "grant_access":
+				email := strings.ToLower(strings.TrimSpace(t.Email))
+				pw, err := GenerateRandomPassword(14)
+				if err != nil {
+					errMsg = "Failed to generate password."
+					return
+				}
+				hash, err := HashPassword(pw)
+				if err != nil {
+					errMsg = "Failed to hash password."
+					return
+				}
+				generatedPassword = pw
+
+				expiresAt := ""
+				if body.DurationDays > 0 {
+					expiresAt = time.Now().UTC().Add(time.Duration(body.DurationDays) * 24 * time.Hour).Format(time.RFC3339)
+				}
+				dailyLimit := body.DailyLimit
+				if dailyLimit < 0 {
+					dailyLimit = 0
+				}
+
+				existingIdx := -1
+				for i := range db.Users {
+					if strings.EqualFold(db.Users[i].Email, email) {
+						existingIdx = i
+						break
+					}
+				}
+				if existingIdx >= 0 {
+					db.Users[existingIdx].PasswordHash = hash
+					db.Users[existingIdx].Revoked = false
+					db.Users[existingIdx].ExpiresAt = expiresAt
+					db.Users[existingIdx].DailyLimit = dailyLimit
+					pub := db.Users[existingIdx].Public()
+					invitedUser = &pub
+				} else {
+					local := strings.Split(email, "@")[0]
+					local = strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(local)
+					name := strings.Title(local) //nolint:staticcheck
+					created := User{
+						ID:           NewID(),
+						Email:        email,
+						Name:         name,
+						Avatar:       fmt.Sprintf("https://api.dicebear.com/9.x/initials/svg?seed=%s&backgroundColor=4f46e5", url.QueryEscape(name)),
+						PasswordHash: hash,
+						Role:         "user",
+						Revoked:      false,
+						ExpiresAt:    expiresAt,
+						DailyLimit:   dailyLimit,
+						InvitedBy:    admin.Email,
+						Provider:     "invite",
+						Plan:         "INVITED",
+						Language:     "en",
+						CreatedAt:    nowStr,
+					}
+					db.Users = append(db.Users, created)
+					pub := created.Public()
+					invitedUser = &pub
+				}
+
+				if strings.TrimSpace(body.Reply) != "" {
+					t.AdminReply = strings.TrimSpace(body.Reply)
+				} else {
+					t.AdminReply = "Access approved! Use your invited email and password on the Login page."
+				}
+				t.Status = "approved"
+				t.UpdatedAt = nowStr
+
+			default:
+				errMsg = "Unknown ticket action."
+				return
+			}
+
+			tCopy := *t
+			updatedTicket = &tCopy
+		})
+
+		if errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+		if updatedTicket == nil {
+			writeError(w, http.StatusNotFound, "Ticket not found.")
+			return
+		}
+		resp := map[string]any{"ticket": updatedTicket}
+		if invitedUser != nil {
+			resp["user"] = invitedUser
+			resp["generatedPassword"] = generatedPassword
+		}
+		writeJSON(w, http.StatusOK, resp)
+
+	case http.MethodDelete:
+		_ = s.store.Update(func(db *Database) {
+			var kept []Ticket
+			for _, t := range db.Tickets {
+				if t.ID != id {
+					kept = append(kept, t)
+				}
+			}
+			db.Tickets = kept
+		})
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
 func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, user *User) {
 	if r.Method == http.MethodDelete {
 		_ = s.store.Update(func(db *Database) {
@@ -2909,6 +3176,10 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/auth/preferences", s.withAuth(s.handlePreferences))
 	mux.HandleFunc("/api/admin/users", s.withAdmin(s.handleAdminUsers))
 	mux.HandleFunc("/api/admin/users/", s.withAdmin(s.handleAdminUserByID))
+	mux.HandleFunc("/api/admin/tickets", s.withAdmin(s.handleAdminTickets))
+	mux.HandleFunc("/api/admin/tickets/", s.withAdmin(s.handleAdminTicketByID))
+	mux.Handle("/api/tickets", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleCreateTicket)))
+	mux.HandleFunc("/api/tickets/lookup", s.handleLookupTicket)
 	mux.HandleFunc("/api/accounts", s.withAuth(s.handleAccounts))
 	mux.HandleFunc("/api/accounts/", s.withAuth(s.handleAccountByID))
 	mux.HandleFunc("/api/campaigns", s.withAuth(s.handleCampaigns))

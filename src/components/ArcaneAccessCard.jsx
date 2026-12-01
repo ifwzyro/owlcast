@@ -2,7 +2,7 @@ import React from 'react';
 import { ArrowRight, Check, Send, ShieldCheck } from 'lucide-react';
 import { OwlWizardLogo } from './WizardIcons.jsx';
 
-export function ArcaneAccessCard({ onAction, isAuthenticated }) {
+export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
   return (
     <div
       style={{
@@ -70,16 +70,15 @@ export function ArcaneAccessCard({ onAction, isAuthenticated }) {
       </div>
 
       <div style={{ display: 'flex', gap: 8 }}>
-        <a
-          href="https://discord.com/users/1431160313071271972"
-          target="_blank"
-          rel="noopener noreferrer"
+        <button
+          type="button"
           className="btn btn-primary"
-          style={{ flex: 1, padding: '10px 14px', textDecoration: 'none' }}
+          style={{ flex: 1, padding: '10px 14px' }}
+          onClick={onAskAccess}
         >
-          Get Access
+          Ask Access
           <ArrowRight size={15} />
-        </a>
+        </button>
         <button
           type="button"
           className="btn btn-secondary"

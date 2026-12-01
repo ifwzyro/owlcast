@@ -1,91 +1,95 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { OwlWizardLogo, WandIcon } from './WizardIcons.jsx';
+import { TicketModal } from './TicketModal.jsx';
 
 export function PublicHeader({ page, onNavigate, isAuthenticated }) {
+  const [showTicket, setShowTicket] = useState(false);
+
   return (
-    <header className="navbar">
-      <div className="navbar-inner">
-        <div className="nav-left">
-          <a
-            href="#home"
-            className="brand"
-            onClick={(e) => {
-              e.preventDefault();
-              onNavigate('landing');
-            }}
-          >
-            <OwlWizardLogo size={30} />
-            <span>Owlcast</span>
-          </a>
+    <>
+      <header className="navbar">
+        <div className="navbar-inner">
+          <div className="nav-left">
+            <a
+              href="#home"
+              className="brand"
+              onClick={(e) => {
+                e.preventDefault();
+                onNavigate('landing');
+              }}
+            >
+              <OwlWizardLogo size={30} />
+              <span>Owlcast</span>
+            </a>
 
-          <nav className="nav-links">
+            <nav className="nav-links">
+              <button
+                type="button"
+                className={`nav-pill ${page === 'landing' ? 'active' : ''}`}
+                onClick={() => onNavigate('landing')}
+              >
+                Home
+              </button>
+              <button
+                type="button"
+                className={`nav-pill ${page === 'docs' ? 'active' : ''}`}
+                onClick={() => onNavigate('docs')}
+              >
+                Docs
+              </button>
+              <button
+                type="button"
+                className={`nav-pill ${page === 'faq' ? 'active' : ''}`}
+                onClick={() => onNavigate('faq')}
+              >
+                FAQ
+              </button>
+            </nav>
+          </div>
+
+          <div className="nav-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button
               type="button"
-              className={`nav-pill ${page === 'landing' ? 'active' : ''}`}
-              onClick={() => onNavigate('landing')}
+              className="btn btn-secondary btn-sm"
+              onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             >
-              Home
+              {isAuthenticated ? 'Dashboard' : 'Login'}
             </button>
             <button
               type="button"
-              className={`nav-pill ${page === 'docs' ? 'active' : ''}`}
-              onClick={() => onNavigate('docs')}
+              className="btn btn-primary btn-sm"
+              onClick={() => setShowTicket(true)}
             >
-              Docs
+              <WandIcon size={14} />
+              Ask Access
             </button>
-            <button
-              type="button"
-              className={`nav-pill ${page === 'faq' ? 'active' : ''}`}
-              onClick={() => onNavigate('faq')}
-            >
-              FAQ
-            </button>
-          </nav>
+          </div>
         </div>
-
-        <div className="nav-right" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div className="mobile-nav">
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
+            className={`nav-pill ${page === 'landing' ? 'active' : ''}`}
+            onClick={() => onNavigate('landing')}
           >
-            {isAuthenticated ? 'Dashboard' : 'Login'}
+            Home
           </button>
-          <a
-            href="https://discord.com/users/1431160313071271972"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-primary btn-sm"
-            style={{ textDecoration: 'none' }}
+          <button
+            type="button"
+            className={`nav-pill ${page === 'docs' ? 'active' : ''}`}
+            onClick={() => onNavigate('docs')}
           >
-            <WandIcon size={14} />
-            Get Access
-          </a>
+            Docs
+          </button>
+          <button
+            type="button"
+            className={`nav-pill ${page === 'faq' ? 'active' : ''}`}
+            onClick={() => onNavigate('faq')}
+          >
+            FAQ
+          </button>
         </div>
-      </div>
-      <div className="mobile-nav">
-        <button
-          type="button"
-          className={`nav-pill ${page === 'landing' ? 'active' : ''}`}
-          onClick={() => onNavigate('landing')}
-        >
-          Home
-        </button>
-        <button
-          type="button"
-          className={`nav-pill ${page === 'docs' ? 'active' : ''}`}
-          onClick={() => onNavigate('docs')}
-        >
-          Docs
-        </button>
-        <button
-          type="button"
-          className={`nav-pill ${page === 'faq' ? 'active' : ''}`}
-          onClick={() => onNavigate('faq')}
-        >
-          FAQ
-        </button>
-      </div>
-    </header>
+      </header>
+      {showTicket && <TicketModal onClose={() => setShowTicket(false)} />}
+    </>
   );
 }
