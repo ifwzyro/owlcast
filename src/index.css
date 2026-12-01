@@ -1025,6 +1025,20 @@ input:checked + .slider:before {
 }
 
 @media (max-width: 640px) {
+  .navbar-inner {
+    height: auto;
+    min-height: 58px;
+    padding: 8px 14px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .nav-right {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .plan-badge {
+    display: none;
+  }
   .form-row {
     grid-template-columns: 1fr;
   }

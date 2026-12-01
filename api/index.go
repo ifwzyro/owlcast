@@ -1949,10 +1949,23 @@ func (s *Server) Flush() {
 
 type gzipResponseWriter struct {
 	http.ResponseWriter
-	gw *gzip.Writer
+	gw          *gzip.Writer
+	wroteHeader bool
+}
+
+func (g *gzipResponseWriter) WriteHeader(status int) {
+	if !g.wroteHeader {
+		g.ResponseWriter.Header().Del("Content-Length")
+		g.wroteHeader = true
+		g.ResponseWriter.WriteHeader(status)
+	}
 }
 
 func (g *gzipResponseWriter) Write(b []byte) (int, error) {
+	if !g.wroteHeader {
+		g.ResponseWriter.Header().Del("Content-Length")
+		g.wroteHeader = true
+	}
 	return g.gw.Write(b)
 }
 

@@ -38,6 +38,52 @@ function getPageFromPath() {
   return PATH_TO_PAGE[path] || 'landing';
 }
 
+class ErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true, message: error?.message || 'Unexpected rendering error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="login-page" style={{ padding: 24, textAlign: 'center' }}>
+          <div className="card" style={{ maxWidth: 420, width: '100%' }}>
+            <h2 className="card-title" style={{ marginBottom: 8 }}>Something went wrong</h2>
+            <p className="card-subtitle" style={{ marginBottom: 14 }}>
+              {this.state.message}
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => window.location.reload()}
+              >
+                Reload Page
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  clearStoredAuth();
+                  window.location.href = '/login';
+                }}
+              >
+                Reset Session
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function App() {
   const [user, setUser] = useState(() => getStoredAuth().user);
   const [checking, setChecking] = useState(true);
@@ -203,7 +249,7 @@ export function App() {
     );
   }
 
-  if (!user && page === 'login') {
+  if (!user && (page === 'login' || page === 'dashboard')) {
     return (
       <LoginView
         onNavigate={navigate}
@@ -217,15 +263,17 @@ export function App() {
 
   if (user && page === 'dashboard') {
     return (
-      <DashboardView
-        user={user}
-        onNavigate={navigate}
-        onUserUpdate={(u) => setUser(u)}
-        onLogout={() => {
-          setUser(null);
-          navigate('landing');
-        }}
-      />
+      <ErrorBoundary>
+        <DashboardView
+          user={user}
+          onNavigate={navigate}
+          onUserUpdate={(u) => setUser(u)}
+          onLogout={() => {
+            setUser(null);
+            navigate('landing');
+          }}
+        />
+      </ErrorBoundary>
     );
   }
 

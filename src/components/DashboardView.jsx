@@ -24,6 +24,7 @@ import {
   Lock,
   Crown,
   Mail,
+  Sparkles,
 } from 'lucide-react';
 import { api, clearStoredAuth, setStoredAuth, getStoredAuth } from '../api.js';
 import { LANGUAGES, t } from '../i18n.js';
@@ -31,6 +32,30 @@ import { OwlWizardLogo, WandIcon } from './WizardIcons.jsx';
 import { AddAccountModal } from './AddAccountModal.jsx';
 import { CreateCampaignModal } from './CreateCampaignModal.jsx';
 import { TicketModal } from './TicketModal.jsx';
+
+function safeStorageGet(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key, val) {
+  try {
+    localStorage.setItem(key, val);
+  } catch {
+    // ignore storage errors in restricted mobile browsers
+  }
+}
+
+function safeStorageRemove(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // ignore storage errors in restricted mobile browsers
+  }
+}
 
 function formatRelativeNext(iso) {
   if (!iso) return '—';
@@ -77,7 +102,7 @@ function ResetCountdown({ label }) {
 
 export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [lang, setLang] = useState(user.language || localStorage.getItem('owlcast_lang') || 'en');
+  const [lang, setLang] = useState(user.language || safeStorageGet('owlcast_lang') || 'en');
   const [menuOpen, setMenuOpen] = useState(false);
   const [langSubOpen, setLangSubOpen] = useState(false);
   const menuRef = useRef(null);
@@ -95,11 +120,12 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [ticketSubject, setTicketSubject] = useState('');
   const [ticketCategory, setTicketCategory] = useState('support');
   const [showTutorial, setShowTutorial] = useState(
-    () => localStorage.getItem('owlcast_hide_tutorial') !== '1'
+    () => safeStorageGet('owlcast_hide_tutorial') !== '1'
   );
   const [openTip, setOpenTip] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState('');
+  const [dashError, setDashError] = useState('');
 
   // Standalone DM Auto-Responder state
   const [arOpen, setArOpen] = useState(false);
@@ -124,6 +150,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       setDailySent(res.dailySent || 0);
       setDailyLimit(res.dailyLimit || 0);
       setLogs(res.logs || []);
+      setDashError('');
       setArAccountId((cur) => {
         if (cur && accs.some((a) => a.id === cur)) return cur;
         if (accs.length > 0) {
@@ -138,6 +165,8 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       if (err.message.includes('Unauthorized')) {
         clearStoredAuth();
         onLogout();
+      } else {
+        setDashError(err.message || 'Failed to load dashboard data.');
       }
     }
   }, [onLogout]);
@@ -162,15 +191,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   function toggleTutorial(visible) {
     setShowTutorial(visible);
     if (visible) {
-      localStorage.removeItem('owlcast_hide_tutorial');
+      safeStorageRemove('owlcast_hide_tutorial');
     } else {
-      localStorage.setItem('owlcast_hide_tutorial', '1');
+      safeStorageSet('owlcast_hide_tutorial', '1');
     }
   }
 
   async function handleSelectLanguage(code) {
     setLang(code);
-    localStorage.setItem('owlcast_lang', code);
+    safeStorageSet('owlcast_lang', code);
     setLangSubOpen(false);
     setMenuOpen(false);
     try {
@@ -505,6 +534,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       </header>
 
       <main className="main-container">
+        {dashError && (
+          <div className="error-banner" style={{ marginBottom: 14 }}>
+            {dashError}
+          </div>
+        )}
         {toast && (
           <div
             style={{
@@ -972,7 +1006,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
 
                           <div className="stat-chip">
                             <Hash size={13} color="#a1a1aa" />
-                            <span className="mono">{camp.targetChannels.join(', ')}</span>
+                            <span className="mono">{(camp.targetChannels || []).join(', ')}</span>
                           </div>
 
                           {camp.dmWebhookUrl && (
