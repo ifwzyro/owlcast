@@ -449,14 +449,29 @@ func DefaultDataDir() string {
 	return filepath.Join(".", "data")
 }
 
+func withPgBouncerSafeDSN(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil {
+		return dsn
+	}
+	q := u.Query()
+	if !q.Has("binary_parameters") {
+		q.Set("binary_parameters", "yes")
+		u.RawQuery = q.Encode()
+	}
+	return u.String()
+}
+
 func NewStore(dataDir string) (*Store, error) {
 	if dsn := strings.TrimSpace(os.Getenv("DATABASE_URL")); dsn != "" {
-		pg, err := sql.Open("postgres", dsn)
+		pg, err := sql.Open("postgres", withPgBouncerSafeDSN(dsn))
 		if err != nil {
 			return nil, fmt.Errorf("neon open failed: %w", err)
 		}
 		pg.SetMaxOpenConns(5)
 		pg.SetMaxIdleConns(2)
+		pg.SetConnMaxLifetime(4 * time.Minute)
+		pg.SetConnMaxIdleTime(1 * time.Minute)
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := pg.PingContext(ctx); err != nil {
@@ -535,16 +550,21 @@ func (s *Store) neonWriterLoop() {
 }
 
 func (s *Store) writeNeonRaw(raw []byte) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	_, err := s.pg.ExecContext(ctx, `
-		INSERT INTO owlcast_state (id, data, updated_at)
-		VALUES ('main', $1::jsonb, NOW())
-		ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
-	`, string(raw))
-	cancel()
-	if err != nil {
-		log.Printf("neon sync error: %v", err)
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, err = s.pg.ExecContext(ctx, `
+			INSERT INTO owlcast_state (id, data, updated_at)
+			VALUES ('main', $1::jsonb, NOW())
+			ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+		`, string(raw))
+		cancel()
+		if err == nil {
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
 	}
+	log.Printf("neon sync error: %v", err)
 }
 
 func (s *Store) Flush() {
