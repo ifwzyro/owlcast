@@ -125,6 +125,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   );
   const [openTip, setOpenTip] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [dashError, setDashError] = useState('');
 
@@ -245,6 +246,28 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       showToast(err.message);
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handleBulkToggle() {
+    if (bulkBusy || campaigns.length === 0) return;
+    const anyRunning = campaigns.some((c) => c.status === 'running');
+    const nextStatus = anyRunning ? 'paused' : 'running';
+    setBulkBusy(true);
+    setCampaigns((prev) => prev.map((c) => ({ ...c, status: nextStatus })));
+    try {
+      const res = await api.bulkCampaignStatus(nextStatus);
+      await loadAll();
+      showToast(
+        nextStatus === 'paused'
+          ? `Paused ${res.updated ?? campaigns.length} campaign(s)`
+          : `Started ${res.updated ?? campaigns.length} campaign(s)`
+      );
+    } catch (err) {
+      await loadAll();
+      showToast(err.message);
+    } finally {
+      setBulkBusy(false);
     }
   }
 
@@ -711,15 +734,36 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   <h2 className="card-title">{t(lang, 'campaignsTitle')}</h2>
                   <p className="card-subtitle">{t(lang, 'campaignsDesc')}</p>
                 </div>
-                <button
-                  type="button"
-                  data-tour="create-campaign"
-                  className="btn btn-primary"
-                  onClick={() => setShowCreateCampaign(true)}
-                >
-                  <WandIcon size={15} />
-                  {t(lang, 'createCampaign')}
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  {campaigns.length > 0 && (() => {
+                    const anyRunning = campaigns.some((c) => c.status === 'running');
+                    return (
+                      <button
+                        type="button"
+                        disabled={bulkBusy}
+                        onClick={handleBulkToggle}
+                        className={`bulk-toggle-btn ${anyRunning ? 'is-running' : 'is-paused'} ${bulkBusy ? 'is-busy' : ''}`}
+                        title={anyRunning ? 'Pause all running campaigns' : 'Start all campaigns'}
+                      >
+                        <span className="bulk-toggle-shine" />
+                        <span className="bulk-toggle-icon">
+                          {anyRunning ? <Pause size={14} /> : <Play size={14} />}
+                        </span>
+                        <span>{anyRunning ? 'Pause All' : 'Start All'}</span>
+                        <span className="bulk-toggle-dot" />
+                      </button>
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    data-tour="create-campaign"
+                    className="btn btn-primary"
+                    onClick={() => setShowCreateCampaign(true)}
+                  >
+                    <WandIcon size={15} />
+                    {t(lang, 'createCampaign')}
+                  </button>
+                </div>
               </div>
 
               {campaigns.length === 0 ? (

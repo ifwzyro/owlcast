@@ -1407,6 +1407,14 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 						cooldownKey := accountID + ":" + msg.Author.ID
 						cooldownDur := time.Duration(cooldownMin) * time.Minute
 						e.autoReplyMu.Lock()
+						if len(e.autoReplyLast) > 500 {
+							cutoff := time.Now().Add(-24 * time.Hour)
+							for k, ts := range e.autoReplyLast {
+								if ts.Before(cutoff) {
+									delete(e.autoReplyLast, k)
+								}
+							}
+						}
 						lastAt, seen := e.autoReplyLast[cooldownKey]
 						shouldReply := !seen || time.Since(lastAt) >= cooldownDur
 						if shouldReply {
@@ -1835,14 +1843,28 @@ func (rl *RateLimiter) Allow(ip string) bool {
 	return true
 }
 
-func ClientIP(r *http.Request) string {
-	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-		return cf
+func isTrustedProxyRemote(remoteAddr string) bool {
+	if os.Getenv("VERCEL") == "1" || os.Getenv("TRUST_PROXY") == "1" {
+		return true
 	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		parts := strings.Split(xff, ",")
-		if p := strings.TrimSpace(parts[0]); p != "" {
-			return p
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	ip := net.ParseIP(strings.TrimSpace(host))
+	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
+}
+
+func ClientIP(r *http.Request) string {
+	if isTrustedProxyRemote(r.RemoteAddr) {
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			return cf
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			parts := strings.Split(xff, ",")
+			if p := strings.TrimSpace(parts[0]); p != "" {
+				return p
+			}
 		}
 	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
@@ -3129,11 +3151,51 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			}
 			db.Campaigns = kept
 		})
+		s.store.Flush()
+		s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
 	}
+}
+
+func (s *Server) handleBulkCampaignStatus(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	if body.Status != "running" && body.Status != "paused" {
+		writeError(w, http.StatusBadRequest, "Status must be running or paused.")
+		return
+	}
+	updatedCount := 0
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	_ = s.store.Update(func(db *Database) {
+		for i := range db.Campaigns {
+			if db.Campaigns[i].UserID != user.ID {
+				continue
+			}
+			db.Campaigns[i].Status = body.Status
+			if body.Status == "running" {
+				db.Campaigns[i].LastError = nil
+				db.Campaigns[i].NextRunAt = &nowStr
+			} else {
+				db.Campaigns[i].NextRunAt = nil
+			}
+			updatedCount++
+		}
+	})
+	s.store.Flush()
+	s.engine.syncDMListeners(s.engine.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"updated": updatedCount, "status": body.Status})
 }
 
 func (s *Server) handleDashboard(w http.ResponseWriter, _ *http.Request, user *User) {
@@ -3283,7 +3345,20 @@ func (s *Server) handleListTicketsByEmail(w http.ResponseWriter, r *http.Request
 	s.store.Read(func(db Database) {
 		for _, t := range db.Tickets {
 			if strings.EqualFold(t.Email, email) {
-				list = append(list, t)
+				redacted := t
+				redacted.GrantedPassword = ""
+				if strings.Contains(redacted.AdminReply, "Password:") {
+					var cleanLines []string
+					for _, line := range strings.Split(redacted.AdminReply, "\n") {
+						if strings.HasPrefix(strings.TrimSpace(line), "Password:") {
+							cleanLines = append(cleanLines, "Password: [Lookup with Ticket ID to reveal]")
+						} else {
+							cleanLines = append(cleanLines, line)
+						}
+					}
+					redacted.AdminReply = strings.Join(cleanLines, "\n")
+				}
+				list = append(list, redacted)
 			}
 		}
 	})
@@ -3529,11 +3604,14 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/admin/tickets", s.withAdmin(s.handleAdminTickets))
 	mux.HandleFunc("/api/admin/tickets/", s.withAdmin(s.handleAdminTicketByID))
 	mux.Handle("/api/tickets", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleCreateTicket)))
-	mux.HandleFunc("/api/tickets/lookup", s.handleLookupTicket)
+	mux.HandleFunc("/api/tickets/lookup", func(w http.ResponseWriter, r *http.Request) {
+		RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleLookupTicket)).ServeHTTP(w, r)
+	})
 	mux.Handle("/api/tickets/by-email", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleListTicketsByEmail)))
 	mux.HandleFunc("/api/accounts", s.withAuth(s.handleAccounts))
 	mux.HandleFunc("/api/accounts/", s.withAuth(s.handleAccountByID))
 	mux.HandleFunc("/api/campaigns", s.withAuth(s.handleCampaigns))
+	mux.HandleFunc("/api/campaigns/bulk", s.withAuth(s.handleBulkCampaignStatus))
 	mux.HandleFunc("/api/campaigns/", s.withAuth(s.handleCampaignByID))
 	mux.HandleFunc("/api/dashboard", s.withAuth(s.handleDashboard))
 	mux.HandleFunc("/api/logs", s.withAuth(s.handleLogs))

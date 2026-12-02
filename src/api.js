@@ -104,6 +104,8 @@ export const api = {
   updateCampaign: (id, payload) =>
     request(`/api/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   runCampaignNow: (id) => request(`/api/campaigns/${id}/run-now`, { method: 'POST' }),
+  bulkCampaignStatus: (status) =>
+    request('/api/campaigns/bulk', { method: 'POST', body: JSON.stringify({ status }) }),
   deleteCampaign: (id) => request(`/api/campaigns/${id}`, { method: 'DELETE' }),
   getLogs: () => request('/api/logs'),
   clearLogs: () => request('/api/logs', { method: 'DELETE' }),
