@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, ChevronDown, Plus, Trash2, HelpCircle, Mail, ArrowRight, ArrowLeft, RefreshCw, Eye } from 'lucide-react';
+import { X, ChevronDown, Plus, Trash2, HelpCircle, Mail, ArrowRight, ArrowLeft, RefreshCw, Eye, User, Hash, Clock } from 'lucide-react';
 import { api } from '../api.js';
 
 function expandSpintaxPreview(input) {
@@ -306,6 +306,29 @@ export function CreateCampaignModal({
               </div>
             </div>
 
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <span className="stat-chip">
+                <User size={12} color="#60a5fa" />
+                <span>@{selectedAccount?.username || '—'}</span>
+              </span>
+              <span className="stat-chip">
+                <Hash size={12} color="#a5b4fc" />
+                <span>{parsedChannels.length}</span>
+              </span>
+              <span className="stat-chip">
+                <Clock size={12} color="#fbbf24" />
+                <span>
+                  {delayValue} {Number(delayValue) === 1 ? delayUnit.replace(/s$/, '') : delayUnit} (±{jitterPercent}%)
+                </span>
+              </span>
+              {dmWebhookUrl.trim() && (
+                <span className="stat-chip" style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}>
+                  <Mail size={12} />
+                  <span>DM Logging</span>
+                </span>
+              )}
+            </div>
+
             {/* Discord Native Chat Bubble (#242429) */}
             <div
               style={{
@@ -364,15 +387,6 @@ export function CreateCampaignModal({
                   {renderDiscordMessage(previewRendered)}
                 </div>
               </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <span className="stat-chip">Account: @{selectedAccount?.username || '—'}</span>
-              <span className="stat-chip">{parsedChannels.length} channel(s)</span>
-              <span className="stat-chip">
-                Every {delayValue} {delayUnit} (±{jitterPercent}%)
-              </span>
-              {dmWebhookUrl.trim() && <span className="stat-chip">DM Logging On</span>}
             </div>
 
             <div className="modal-footer">
