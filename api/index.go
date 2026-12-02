@@ -435,6 +435,7 @@ type Database struct {
 
 type Store struct {
 	mu       sync.RWMutex
+	neonMu   sync.Mutex
 	dbPath   string
 	pg       *sql.DB
 	cached   Database
@@ -472,7 +473,7 @@ func NewStore(dataDir string) (*Store, error) {
 		pg.SetMaxIdleConns(2)
 		pg.SetConnMaxLifetime(4 * time.Minute)
 		pg.SetConnMaxIdleTime(1 * time.Minute)
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		if err := pg.PingContext(ctx); err != nil {
 			return nil, fmt.Errorf("neon ping failed: %w", err)
@@ -502,18 +503,20 @@ func NewStore(dataDir string) (*Store, error) {
 
 		var raw []byte
 		var initial Database
-		if err := pg.QueryRowContext(ctx, `SELECT data FROM owlcast_state WHERE id = 'main'`).Scan(&raw); err == nil {
-			_ = json.Unmarshal(raw, &initial)
+		if err := pg.QueryRowContext(ctx, `SELECT data FROM owlcast_state WHERE id = 'main'`).Scan(&raw); err != nil {
+			return nil, fmt.Errorf("neon load failed: %w", err)
+		}
+		if err := json.Unmarshal(raw, &initial); err != nil {
+			return nil, fmt.Errorf("neon decode failed: %w", err)
 		}
 
 		s := &Store{
 			pg:       pg,
 			cached:   initial,
 			hasCache: true,
-			writeCh:  make(chan []byte, 32),
 		}
-		go s.neonWriterLoop()
-		log.Printf("Owlcast connected to Neon PostgreSQL (in-memory cache active)")
+		log.Printf("Owlcast connected to Neon PostgreSQL (%d users, %d accounts, %d campaigns, %d tickets)",
+			len(initial.Users), len(initial.Accounts), len(initial.Campaigns), len(initial.Tickets))
 		return s, nil
 	}
 
@@ -539,17 +542,9 @@ func NewStore(dataDir string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) neonWriterLoop() {
-	for raw := range s.writeCh {
-		// Coalesce any queued updates so we only write the latest snapshot
-		for len(s.writeCh) > 0 {
-			raw = <-s.writeCh
-		}
-		s.writeNeonRaw(raw)
-	}
-}
-
-func (s *Store) writeNeonRaw(raw []byte) {
+func (s *Store) writeNeonRaw(raw []byte) error {
+	s.neonMu.Lock()
+	defer s.neonMu.Unlock()
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -560,11 +555,12 @@ func (s *Store) writeNeonRaw(raw []byte) {
 		`, string(raw))
 		cancel()
 		if err == nil {
-			return
+			return nil
 		}
 		time.Sleep(150 * time.Millisecond)
 	}
 	log.Printf("neon sync error: %v", err)
+	return err
 }
 
 func (s *Store) Flush() {
@@ -575,7 +571,7 @@ func (s *Store) Flush() {
 	raw, err := json.Marshal(s.cached)
 	s.mu.RUnlock()
 	if err == nil {
-		s.writeNeonRaw(raw)
+		_ = s.writeNeonRaw(raw)
 	}
 }
 
@@ -620,17 +616,7 @@ func (s *Store) writeLocked(db Database) error {
 		if err != nil {
 			return err
 		}
-		// Non-blocking push to background Neon writer (drops oldest if full, keeps latest)
-		select {
-		case s.writeCh <- raw:
-		default:
-			select {
-			case <-s.writeCh:
-			default:
-			}
-			s.writeCh <- raw
-		}
-		return nil
+		return s.writeNeonRaw(raw)
 	}
 
 	raw, err := json.MarshalIndent(db, "", "  ")
