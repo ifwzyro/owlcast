@@ -33,6 +33,7 @@ import { AddAccountModal } from './AddAccountModal.jsx';
 import { CreateCampaignModal } from './CreateCampaignModal.jsx';
 import { TicketModal } from './TicketModal.jsx';
 import { OnboardingTour } from './OnboardingTour.jsx';
+import { CircuitLoader } from './CircuitLoader.jsx';
 
 function safeStorageGet(key) {
   try {
@@ -128,6 +129,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [dashError, setDashError] = useState('');
+  const [initialLoading, setInitialLoading] = useState(true);
 
   // Standalone DM Auto-Responder state
   const [arOpen, setArOpen] = useState(false);
@@ -170,6 +172,8 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       } else {
         setDashError(err.message || 'Failed to load dashboard data.');
       }
+    } finally {
+      setInitialLoading(false);
     }
   }, [onLogout]);
 
@@ -583,7 +587,35 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           </div>
         )}
 
-        {activeTab === 'dashboard' && (
+        {activeTab === 'dashboard' && initialLoading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="card" style={{ padding: '14px 20px' }}>
+              <CircuitLoader label="Loading" maxWidth={340} />
+            </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: 14,
+              }}
+            >
+              {[1, 2].map((k) => (
+                <div key={k} className="card" style={{ padding: '18px 20px' }}>
+                  <div className="skeleton-line" style={{ width: '42%', height: 14, marginBottom: 14 }} />
+                  <div className="skeleton-line" style={{ width: '28%', height: 28, marginBottom: 12 }} />
+                  <div className="skeleton-line" style={{ width: '68%', height: 12 }} />
+                </div>
+              ))}
+            </div>
+            {[1, 2].map((k) => (
+              <div key={k} className="card" style={{ padding: '20px' }}>
+                <div className="skeleton-line" style={{ width: '32%', height: 18, marginBottom: 10 }} />
+                <div className="skeleton-line" style={{ width: '58%', height: 13, marginBottom: 16 }} />
+                <div className="skeleton-line" style={{ width: '100%', height: 54 }} />
+              </div>
+            ))}
+          </div>
+        ) : activeTab === 'dashboard' && (
           <>
             {/* Clean KPI Summary Strip */}
             <section
@@ -1328,7 +1360,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       )}
 
       <OnboardingTour
-        open={showTutorial && activeTab === 'dashboard'}
+        open={showTutorial && activeTab === 'dashboard' && !initialLoading}
         onClose={() => toggleTutorial(false)}
       />
     </div>

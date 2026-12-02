@@ -10,6 +10,7 @@ import { LoginView } from './components/LoginView.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
 import { AdminPanel } from './components/AdminPanel.jsx';
 import { TokenGuidePage } from './components/TokenGuidePage.jsx';
+import { CircuitLoader } from './components/CircuitLoader.jsx';
 import { OwlWizardLogo } from './components/WizardIcons.jsx';
 
 const PATH_TO_PAGE = {
@@ -143,8 +144,8 @@ export function App() {
 
   if (checking) {
     return (
-      <div className="login-page">
-        <div style={{ color: 'var(--text-secondary)', fontSize: 14 }}>Loading Owlcast…</div>
+      <div className="login-page" style={{ flexDirection: 'column', gap: 8 }}>
+        <CircuitLoader label="Loading" maxWidth={440} />
       </div>
     );
   }

@@ -1091,6 +1091,95 @@ body,
   transform: scale(0.98);
 }
 
+/*
+ * From Uiverse.io by Vosoone - https://uiverse.io/Vosoone/smooth-penguin-53
+ * MIT License, Copyright (c) Vosoone (Vosoone)
+ */
+.cb-loader-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+}
+
+.cb-loader {
+  width: 100%;
+}
+
+.cb-trace-bg {
+  stroke: #333;
+  stroke-width: 1.8;
+  fill: none;
+}
+
+.cb-trace-flow {
+  stroke-width: 1.8;
+  fill: none;
+  stroke-dasharray: 40 400;
+  stroke-dashoffset: 438;
+  filter: drop-shadow(0 0 6px currentColor);
+  animation: cbFlow 3s cubic-bezier(0.5, 0, 0.9, 1) infinite;
+}
+
+.cb-yellow {
+  stroke: #ffea00;
+  color: #ffea00;
+}
+.cb-blue {
+  stroke: #00ccff;
+  color: #00ccff;
+}
+.cb-green {
+  stroke: #00ff15;
+  color: #00ff15;
+}
+.cb-purple {
+  stroke: #9900ff;
+  color: #9900ff;
+}
+.cb-red {
+  stroke: #ff3300;
+  color: #ff3300;
+}
+
+@keyframes cbFlow {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.cb-chip-body {
+  filter: drop-shadow(0 0 6px rgba(0, 0, 0, 0.8));
+}
+
+.cb-chip-text {
+  font-weight: bold;
+  letter-spacing: 1px;
+}
+
+.cb-chip-pin {
+  stroke: #444;
+  stroke-width: 0.5;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.6));
+}
+
+/* Dashboard Skeleton Shimmer */
+.skeleton-line {
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.1) 50%, rgba(255, 255, 255, 0.04) 75%);
+  background-size: 200% 100%;
+  animation: skeletonShimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeletonShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 /* Interactive Spotlight Onboarding Tour */
 .tour-root {
   position: fixed;

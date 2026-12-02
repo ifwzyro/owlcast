@@ -384,8 +384,9 @@ type Campaign struct {
 	DailyWindowEnabled bool     `json:"dailyWindowEnabled"`
 	WindowStart        string   `json:"windowStart"`
 	WindowEnd          string   `json:"windowEnd"`
-	TargetChannels       []string `json:"targetChannels"`
-	DMWebhookURL         string   `json:"dmWebhookUrl,omitempty"`
+	TargetChannels       []string          `json:"targetChannels"`
+	ChannelNextRun       map[string]string `json:"channelNextRun,omitempty"`
+	DMWebhookURL         string            `json:"dmWebhookUrl,omitempty"`
 	AutoReplyEnabled     bool     `json:"autoReplyEnabled,omitempty"`
 	AutoReplyMessage     string   `json:"autoReplyMessage,omitempty"`
 	AutoReplyCooldownMin int      `json:"autoReplyCooldownMin,omitempty"`
@@ -698,6 +699,7 @@ type SendResult struct {
 	Global       bool
 	Fatal        bool
 	RetryAfterMs int64
+	SlowmodeMs   int64
 	Error        string
 }
 
@@ -705,12 +707,90 @@ type AccountGate struct {
 	mu                 sync.Mutex
 	nextAllowedAt      time.Time
 	channelNextAllowed map[string]time.Time
+	channelSlowmode    map[string]time.Duration
+	channelFetched     map[string]bool
+}
+
+var defaultRESTProxies = []string{
+	"45.38.107.97:6014:mvfzhoqq:sokqnfo6wqos",
+	"198.23.243.226:6361:mvfzhoqq:sokqnfo6wqos",
+	"38.154.185.97:6370:mvfzhoqq:sokqnfo6wqos",
+	"191.96.254.138:6185:mvfzhoqq:sokqnfo6wqos",
+	"198.46.161.42:5092:mvfzhoqq:sokqnfo6wqos",
+	"64.137.10.153:5803:mvfzhoqq:sokqnfo6wqos",
+	"104.164.49.38:7693:mvfzhoqq:sokqnfo6wqos",
+	"23.26.71.145:5628:mvfzhoqq:sokqnfo6wqos",
+	"104.239.107.47:5699:mvfzhoqq:sokqnfo6wqos",
+	"23.27.208.120:5830:mvfzhoqq:sokqnfo6wqos",
+}
+
+func parseRESTProxyURL(raw string) (*url.URL, error) {
+	clean := strings.TrimSpace(raw)
+	if clean == "" {
+		return nil, errors.New("empty proxy")
+	}
+	if strings.Contains(clean, "://") {
+		return url.Parse(clean)
+	}
+	parts := strings.Split(clean, ":")
+	if len(parts) == 4 {
+		u := &url.URL{
+			Scheme: "http",
+			User:   url.UserPassword(parts[2], parts[3]),
+			Host:   net.JoinHostPort(parts[0], parts[1]),
+		}
+		return u, nil
+	}
+	if len(parts) == 2 {
+		return &url.URL{
+			Scheme: "http",
+			Host:   net.JoinHostPort(parts[0], parts[1]),
+		}, nil
+	}
+	return nil, fmt.Errorf("unsupported proxy format")
+}
+
+func buildProxyClients() []*http.Client {
+	rawList := defaultRESTProxies
+	if env := strings.TrimSpace(os.Getenv("PROXY_POOL")); env != "" {
+		var custom []string
+		for _, item := range strings.FieldsFunc(env, func(r rune) bool {
+			return r == ',' || r == '\n' || r == ';'
+		}) {
+			if t := strings.TrimSpace(item); t != "" {
+				custom = append(custom, t)
+			}
+		}
+		if len(custom) > 0 {
+			rawList = custom
+		}
+	}
+	var clients []*http.Client
+	for _, entry := range rawList {
+		u, err := parseRESTProxyURL(entry)
+		if err != nil || u == nil {
+			continue
+		}
+		tr := &http.Transport{
+			Proxy:               http.ProxyURL(u),
+			MaxIdleConns:        10,
+			MaxIdleConnsPerHost: 4,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
+		}
+		clients = append(clients, &http.Client{
+			Transport: tr,
+			Timeout:   15 * time.Second,
+		})
+	}
+	return clients
 }
 
 type SenderEngine struct {
-	store      *Store
-	crypto     *CryptoManager
-	httpClient *http.Client
+	store        *Store
+	crypto       *CryptoManager
+	httpClient   *http.Client
+	proxyClients []*http.Client
 
 	locksMu     sync.Mutex
 	active      map[string]bool
@@ -725,17 +805,47 @@ type SenderEngine struct {
 }
 
 func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
+	proxyClients := buildProxyClients()
+	if len(proxyClients) > 0 {
+		log.Printf("Owlcast REST proxy pool ready (%d pooled proxies, Gateway stays direct)", len(proxyClients))
+	}
 	return &SenderEngine{
 		store:  store,
 		crypto: crypto,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+		proxyClients:  proxyClients,
 		active:        make(map[string]bool),
 		gates:         make(map[string]*AccountGate),
 		dmListeners:   make(map[string]context.CancelFunc),
 		autoReplyLast: make(map[string]time.Time),
 	}
+}
+
+func (e *SenderEngine) restClientForAccount(accountID string) *http.Client {
+	if len(e.proxyClients) == 0 || accountID == "" {
+		return e.httpClient
+	}
+	var h uint32 = 2166136261
+	for i := 0; i < len(accountID); i++ {
+		h ^= uint32(accountID[i])
+		h *= 16777619
+	}
+	return e.proxyClients[int(h)%len(e.proxyClients)]
+}
+
+func (e *SenderEngine) doDiscordREST(accountID string, req *http.Request) (*http.Response, error) {
+	client := e.restClientForAccount(accountID)
+	resp, err := client.Do(req)
+	if err != nil && client != e.httpClient && req.GetBody != nil {
+		if body, bErr := req.GetBody(); bErr == nil {
+			cloned := req.Clone(req.Context())
+			cloned.Body = body
+			return e.httpClient.Do(cloned)
+		}
+	}
+	return resp, err
 }
 
 func (e *SenderEngine) getGate(accountID string) *AccountGate {
@@ -821,13 +931,41 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	if gate.channelNextAllowed == nil {
 		gate.channelNextAllowed = make(map[string]time.Time)
 	}
+	if gate.channelSlowmode == nil {
+		gate.channelSlowmode = make(map[string]time.Duration)
+	}
+	if gate.channelFetched == nil {
+		gate.channelFetched = make(map[string]bool)
+	}
+	if !gate.channelFetched[cleanCh] {
+		gate.channelFetched[cleanCh] = true
+		cReq, cErr := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/channels/%s", discordAPIBase, cleanCh), nil)
+		if cErr == nil {
+			applyDiscordHeaders(cReq, token)
+			if cResp, dErr := e.doDiscordREST(accountID, cReq); dErr == nil {
+				cBody, _ := io.ReadAll(io.LimitReader(cResp.Body, 1<<16))
+				_ = cResp.Body.Close()
+				if cResp.StatusCode >= 200 && cResp.StatusCode < 300 {
+					var chMeta struct {
+						RateLimitPerUser int `json:"rate_limit_per_user"`
+					}
+					if json.Unmarshal(cBody, &chMeta) == nil && chMeta.RateLimitPerUser > 0 {
+						gate.channelSlowmode[cleanCh] = time.Duration(chMeta.RateLimitPerUser) * time.Second
+					}
+				}
+			}
+		}
+	}
+	learnedSlowmode := gate.channelSlowmode[cleanCh]
+
 	if chUntil, ok := gate.channelNextAllowed[cleanCh]; ok {
 		if chWait := time.Until(chUntil); chWait > 3*time.Second {
 			return SendResult{
 				OK:           false,
 				RateLimited:  true,
 				RetryAfterMs: chWait.Milliseconds(),
-				Error:        fmt.Sprintf("Channel cooldown — waiting %.1fs", chWait.Seconds()),
+				SlowmodeMs:   learnedSlowmode.Milliseconds(),
+				Error:        fmt.Sprintf("Slowmode cooldown — waiting %.1fs", chWait.Seconds()),
 			}
 		} else if chWait > 0 {
 			select {
@@ -849,7 +987,7 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	if typingSim {
 		tReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/typing", discordAPIBase, cleanCh), nil)
 		applyDiscordHeaders(tReq, token)
-		if tResp, err := e.httpClient.Do(tReq); err == nil {
+		if tResp, err := e.doDiscordREST(accountID, tReq); err == nil {
 			_ = tResp.Body.Close()
 		}
 		typingWait := time.Duration(1200+mrand.Intn(1600)) * time.Millisecond
@@ -873,7 +1011,7 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	applyDiscordHeaders(req, token)
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := e.httpClient.Do(req)
+	resp, err := e.doDiscordREST(accountID, req)
 	if err != nil {
 		return SendResult{OK: false, Error: fmt.Sprintf("Request failed: %v", err)}
 	}
@@ -889,11 +1027,17 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	gate.nextAllowedAt = time.Now().Add(time.Duration(2000+mrand.Intn(1000)) * time.Millisecond)
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		if learnedSlowmode > 0 {
+			nextCh := time.Now().Add(learnedSlowmode + 1500*time.Millisecond)
+			if cur, ok := gate.channelNextAllowed[cleanCh]; !ok || nextCh.After(cur) {
+				gate.channelNextAllowed[cleanCh] = nextCh
+			}
+		}
 		var okBody struct {
 			ID string `json:"id"`
 		}
 		_ = json.Unmarshal(bodyBytes, &okBody)
-		return SendResult{OK: true, MessageID: okBody.ID}
+		return SendResult{OK: true, MessageID: okBody.ID, SlowmodeMs: learnedSlowmode.Milliseconds()}
 	}
 
 	var errBody struct {
@@ -920,12 +1064,17 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 			gate.nextAllowedAt = time.Now().Add(time.Duration(waitMs) * time.Millisecond)
 		} else {
 			gate.channelNextAllowed[cleanCh] = time.Now().Add(time.Duration(waitMs) * time.Millisecond)
+			if d := time.Duration(retrySec*1000) * time.Millisecond; d > gate.channelSlowmode[cleanCh] {
+				gate.channelSlowmode[cleanCh] = d
+				learnedSlowmode = d
+			}
 		}
 		return SendResult{
 			OK:           false,
 			RateLimited:  true,
 			Global:       isGlobal,
 			RetryAfterMs: waitMs,
+			SlowmodeMs:   learnedSlowmode.Milliseconds(),
 			Error:        fmt.Sprintf("Rate limited — backing off %.1fs", retrySec),
 		}
 	}
@@ -943,6 +1092,27 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 		msg = fmt.Sprintf("Discord error (HTTP %d)", resp.StatusCode)
 	}
 	return SendResult{OK: false, Error: msg}
+}
+
+var spintaxInnerRegex = regexp.MustCompile(`\{([^{}]+)\}`)
+
+func expandSpintax(input string) string {
+	out := input
+	for pass := 0; pass < 8; pass++ {
+		next := spintaxInnerRegex.ReplaceAllStringFunc(out, func(match string) string {
+			inner := match[1 : len(match)-1]
+			if !strings.Contains(inner, "|") {
+				return match
+			}
+			opts := strings.Split(inner, "|")
+			return opts[mrand.Intn(len(opts))]
+		})
+		if next == out {
+			break
+		}
+		out = next
+	}
+	return out
 }
 
 func computeNextDelay(c Campaign) time.Duration {
@@ -1648,13 +1818,17 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 
 	var rateLimitWait time.Duration
 	pausedByProtection := false
+	sentAnyChannel := false
+	nowRun := time.Now()
 
 	for idx, rawCh := range camp.TargetChannels {
 		stillRunning := false
+		var chMap map[string]string
 		e.store.Read(func(db Database) {
 			for _, c := range db.Campaigns {
 				if c.ID == campaignID && c.Status == "running" {
 					stillRunning = true
+					chMap = c.ChannelNextRun
 					break
 				}
 			}
@@ -1665,7 +1839,16 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 
 		channelID := strings.TrimSpace(strings.Split(rawCh, "(")[0])
 		channelID = strings.TrimPrefix(channelID, "*")
-		chContent := msgs[(msgIdx+idx)%len(msgs)]
+		if chMap != nil {
+			if nextISO, ok := chMap[channelID]; ok && nextISO != "" {
+				if nextT, pErr := time.Parse(time.RFC3339Nano, nextISO); pErr == nil && nowRun.Before(nextT) {
+					continue
+				}
+			}
+		}
+
+		sentAnyChannel = true
+		chContent := expandSpintax(msgs[(msgIdx+idx)%len(msgs)])
 		res := e.sendChannelMessage(ctx, acc.ID, token, channelID, chContent, camp.TypingSimulation)
 		ts := time.Now().UTC().Format(time.RFC3339Nano)
 
@@ -1687,6 +1870,22 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 			if cPtr == nil {
 				return
 			}
+			if cPtr.ChannelNextRun == nil {
+				cPtr.ChannelNextRun = make(map[string]string)
+			}
+
+			chDelay := computeNextDelay(*cPtr) + time.Duration(idx*1500+mrand.Intn(2500))*time.Millisecond
+			if res.SlowmodeMs > 0 {
+				if smDur := time.Duration(res.SlowmodeMs)*time.Millisecond + 1500*time.Millisecond; smDur > chDelay {
+					chDelay = smDur
+				}
+			}
+			if res.RateLimited && res.RetryAfterMs > 0 {
+				if rlDur := time.Duration(res.RetryAfterMs) * time.Millisecond; rlDur > chDelay {
+					chDelay = rlDur
+				}
+			}
+			cPtr.ChannelNextRun[channelID] = time.Now().Add(chDelay).UTC().Format(time.RFC3339Nano)
 
 			logEntry := ActivityLog{
 				ID:              NewID(),
@@ -1775,13 +1974,29 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 	_ = e.store.Update(func(db *Database) {
 		for i := range db.Campaigns {
 			if db.Campaigns[i].ID == campaignID {
-				db.Campaigns[i].MessageCursor = (msgIdx + 1) % len(msgs)
+				if sentAnyChannel {
+					db.Campaigns[i].MessageCursor = (msgIdx + 1) % len(msgs)
+				}
 				if db.Campaigns[i].Status == "running" {
-					delay := computeNextDelay(db.Campaigns[i])
-					if rateLimitWait > delay {
-						delay = rateLimitWait
+					var earliest time.Time
+					for _, rawCh := range db.Campaigns[i].TargetChannels {
+						chID := strings.TrimPrefix(strings.TrimSpace(strings.Split(rawCh, "(")[0]), "*")
+						if iso, ok := db.Campaigns[i].ChannelNextRun[chID]; ok && iso != "" {
+							if t, pErr := time.Parse(time.RFC3339Nano, iso); pErr == nil {
+								if earliest.IsZero() || t.Before(earliest) {
+									earliest = t
+								}
+							}
+						}
 					}
-					next := time.Now().Add(delay).UTC().Format(time.RFC3339Nano)
+					if earliest.IsZero() {
+						delay := computeNextDelay(db.Campaigns[i])
+						if rateLimitWait > delay {
+							delay = rateLimitWait
+						}
+						earliest = time.Now().Add(delay)
+					}
+					next := earliest.UTC().Format(time.RFC3339Nano)
 					db.Campaigns[i].NextRunAt = &next
 				}
 				break
@@ -3082,6 +3297,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 					found = true
 					db.Campaigns[i].Status = "running"
 					db.Campaigns[i].LastError = nil
+					db.Campaigns[i].ChannelNextRun = nil
 					nowStr := time.Now().UTC().Format(time.RFC3339Nano)
 					db.Campaigns[i].NextRunAt = &nowStr
 					break
