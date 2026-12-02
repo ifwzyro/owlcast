@@ -1,6 +1,125 @@
 import React, { useState } from 'react';
-import { X, ChevronDown, Plus, Trash2, HelpCircle, Mail } from 'lucide-react';
+import { X, ChevronDown, Plus, Trash2, HelpCircle, Mail, ArrowRight, ArrowLeft, RefreshCw, Eye } from 'lucide-react';
 import { api } from '../api.js';
+
+function expandSpintaxPreview(input) {
+  let out = input || '';
+  for (let pass = 0; pass < 8; pass++) {
+    const next = out.replace(/\{([^{}]+)\}/g, (match, inner) => {
+      if (!inner.includes('|')) return match;
+      const opts = inner.split('|');
+      return opts[Math.floor(Math.random() * opts.length)];
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+function renderInlineDiscord(text, keyPrefix) {
+  const tokenRe = /(<a?:[a-zA-Z0-9_]+:\d+>|\*\*[^*]+\*\*|__[^_]+__|~~[^~]+~~|\*[^*]+\*|`[^`]+`)/g;
+  const parts = String(text || '').split(tokenRe);
+  return parts.map((part, i) => {
+    const key = `${keyPrefix}-${i}`;
+    if (!part) return null;
+    const emojiMatch = part.match(/^<(a)?:([a-zA-Z0-9_]+):(\d+)>$/);
+    if (emojiMatch) {
+      const isAnim = Boolean(emojiMatch[1]);
+      const name = emojiMatch[2];
+      const id = emojiMatch[3];
+      return (
+        <img
+          key={key}
+          src={`https://cdn.discordapp.com/emojis/${id}.${isAnim ? 'gif' : 'png'}?size=48`}
+          alt={`:${name}:`}
+          title={`:${name}:`}
+          style={{ width: 20, height: 20, verticalAlign: 'text-bottom', display: 'inline-block', margin: '0 1px' }}
+        />
+      );
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={key} style={{ color: '#ffffff', fontWeight: 700 }}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('__') && part.endsWith('__') && part.length > 4) {
+      return <span key={key} style={{ textDecoration: 'underline' }}>{part.slice(2, -2)}</span>;
+    }
+    if (part.startsWith('~~') && part.endsWith('~~') && part.length > 4) {
+      return <span key={key} style={{ textDecoration: 'line-through', opacity: 0.7 }}>{part.slice(2, -2)}</span>;
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={key}>{part.slice(1, -1)}</em>;
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={key}
+          className="mono"
+          style={{
+            background: '#1a1a1e',
+            padding: '1px 5px',
+            borderRadius: 4,
+            fontSize: 12.5,
+            color: '#e4e4e7',
+          }}
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    return <React.Fragment key={key}>{part}</React.Fragment>;
+  });
+}
+
+function renderDiscordMessage(rawText) {
+  const blocks = String(rawText || '').split(/(```[\s\S]*?```)/g);
+  return blocks.map((block, bIdx) => {
+    if (block.startsWith('```') && block.endsWith('```') && block.length >= 6) {
+      const code = block.slice(3, -3).replace(/^[a-z]+\n/i, '');
+      return (
+        <pre
+          key={`b-${bIdx}`}
+          className="mono"
+          style={{
+            background: '#1a1a1e',
+            border: '1px solid #303038',
+            borderRadius: 6,
+            padding: '8px 10px',
+            margin: '6px 0',
+            fontSize: 12.5,
+            color: '#e4e4e7',
+            whiteSpace: 'pre-wrap',
+            wordBreak: 'break-word',
+          }}
+        >
+          {code}
+        </pre>
+      );
+    }
+    return block.split('\n').map((line, lIdx) => {
+      const key = `b-${bIdx}-l-${lIdx}`;
+      if (line.startsWith('> ')) {
+        return (
+          <div
+            key={key}
+            style={{
+              borderLeft: '3px solid #4e5058',
+              paddingLeft: 9,
+              margin: '2px 0',
+              color: '#dcddde',
+            }}
+          >
+            {renderInlineDiscord(line.slice(2), key)}
+          </div>
+        );
+      }
+      return (
+        <div key={key} style={{ minHeight: line === '' ? 10 : undefined }}>
+          {renderInlineDiscord(line, key)}
+        </div>
+      );
+    });
+  });
+}
 
 export function CreateCampaignModal({
   accounts,
@@ -41,6 +160,9 @@ export function CreateCampaignModal({
     initialCampaign ? Boolean(initialCampaign.autoPauseOnError) : true
   );
 
+  const [step, setStep] = useState(1); // 1 = configure, 2 = Discord preview
+  const [previewIdx, setPreviewIdx] = useState(0);
+  const [spintaxSeed, setSpintaxSeed] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -65,8 +187,32 @@ export function CreateCampaignModal({
     }
   }
 
-  async function handleSubmit(e) {
+  function handleNextStep(e) {
     e.preventDefault();
+    setError('');
+    const nonEmptyMsgs = messages.filter((m) => m.trim());
+    if (!name.trim()) {
+      setError('Campaign name is required.');
+      return;
+    }
+    if (!accountId) {
+      setError('Please select a Discord account.');
+      return;
+    }
+    if (nonEmptyMsgs.length === 0) {
+      setError('At least one message is required.');
+      return;
+    }
+    if (parsedChannels.length === 0) {
+      setError('At least one target channel ID is required.');
+      return;
+    }
+    setPreviewIdx(0);
+    setSpintaxSeed((s) => s + 1);
+    setStep(2);
+  }
+
+  async function handleFinalSubmit() {
     setError('');
     setLoading(true);
     const payload = {
@@ -100,13 +246,30 @@ export function CreateCampaignModal({
     }
   }
 
+  const selectedAccount = accounts.find((a) => a.id === accountId) || accounts[0] || null;
+  const nonEmptyMessages = messages.filter((m) => m.trim());
+  const previewRaw = nonEmptyMessages[previewIdx % Math.max(1, nonEmptyMessages.length)] || '';
+  const previewRendered = React.useMemo(
+    () => expandSpintaxPreview(previewRaw),
+    [previewRaw, spintaxSeed]
+  );
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">{isEdit ? 'Edit Campaign' : 'Create Campaign'}</h2>
-            <p className="modal-desc">Configure when and what this campaign will send.</p>
+            <div className="pill-tag" style={{ marginBottom: 6 }}>
+              {step === 1 ? 'Step 1 of 2 · Configure' : 'Step 2 of 2 · Discord Preview'}
+            </div>
+            <h2 className="modal-title">
+              {step === 2 ? 'Preview Your Message' : isEdit ? 'Edit Campaign' : 'Create Campaign'}
+            </h2>
+            <p className="modal-desc">
+              {step === 2
+                ? 'This is how your message will appear inside Discord before starting.'
+                : 'Configure when and what this campaign will send.'}
+            </p>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <X size={16} />
@@ -115,7 +278,120 @@ export function CreateCampaignModal({
 
         {error && <div className="error-banner">{error}</div>}
 
-        <form onSubmit={handleSubmit}>
+        {step === 2 ? (
+          <div className="anim-fade-up" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                <Eye size={14} color="#60a5fa" />
+                Discord Native Preview (#242429)
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {nonEmptyMessages.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setPreviewIdx((i) => (i + 1) % nonEmptyMessages.length)}
+                  >
+                    Variation {(previewIdx % nonEmptyMessages.length) + 1}/{nonEmptyMessages.length}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setSpintaxSeed((s) => s + 1)}
+                >
+                  <RefreshCw size={12} />
+                  Shuffle Preview
+                </button>
+              </div>
+            </div>
+
+            {/* Discord Native Chat Bubble (#242429) */}
+            <div
+              style={{
+                background: '#242429',
+                border: '1px solid #32333b',
+                borderRadius: 12,
+                padding: '16px 18px',
+                display: 'flex',
+                gap: 14,
+                alignItems: 'flex-start',
+                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.04)',
+              }}
+            >
+              {selectedAccount?.avatarUrl ? (
+                <img
+                  src={selectedAccount.avatarUrl}
+                  alt={selectedAccount.username}
+                  style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0, objectFit: 'cover' }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: '50%',
+                    background: '#5865F2',
+                    color: '#fff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontWeight: 700,
+                    flexShrink: 0,
+                  }}
+                >
+                  {(selectedAccount?.username || 'D')[0].toUpperCase()}
+                </div>
+              )}
+
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 600, fontSize: 15, color: '#f2f3f5' }}>
+                    {selectedAccount?.globalName || selectedAccount?.username || 'Discord Account'}
+                  </span>
+                  <span style={{ fontSize: 11.5, color: '#949ba4' }}>
+                    Today at {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    fontSize: 14.5,
+                    lineHeight: 1.45,
+                    color: '#dbdee1',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {renderDiscordMessage(previewRendered)}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <span className="stat-chip">Account: @{selectedAccount?.username || '—'}</span>
+              <span className="stat-chip">{parsedChannels.length} channel(s)</span>
+              <span className="stat-chip">
+                Every {delayValue} {delayUnit} (±{jitterPercent}%)
+              </span>
+              {dmWebhookUrl.trim() && <span className="stat-chip">DM Logging On</span>}
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setStep(1)} disabled={loading}>
+                <ArrowLeft size={14} />
+                Back
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={loading || accounts.length === 0}
+                onClick={handleFinalSubmit}
+              >
+                {loading ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Campaign'}
+              </button>
+            </div>
+          </div>
+        ) : (
+        <form onSubmit={handleNextStep}>
           <div className="form-row">
             <div className="form-group">
               <label className="form-label">Campaign Name</label>
@@ -504,10 +780,12 @@ export function CreateCampaignModal({
               className="btn btn-primary"
               disabled={loading || accounts.length === 0}
             >
-              {loading ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Campaign'}
+              Next: Preview
+              <ArrowRight size={14} />
             </button>
           </div>
         </form>
+        )}
 
         {showWebhookHelp && (
           <div className="modal-backdrop" onClick={() => setShowWebhookHelp(false)}>

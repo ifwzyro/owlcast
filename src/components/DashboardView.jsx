@@ -907,10 +907,17 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                             </span>
                           </div>
 
-                          <div className="stat-chip">
-                            <Hash size={13} color="#a1a1aa" />
-                            <span className="mono">{(camp.targetChannels || []).join(', ')}</span>
-                          </div>
+                          {(camp.targetChannels || []).slice(0, 3).map((ch) => (
+                            <div key={ch} className="stat-chip">
+                              <Hash size={12} color="#a1a1aa" />
+                              <span className="mono">{ch}</span>
+                            </div>
+                          ))}
+                          {(camp.targetChannels || []).length > 3 && (
+                            <div className="stat-chip" style={{ color: 'var(--text-muted)' }}>
+                              <span>+{(camp.targetChannels || []).length - 3} more</span>
+                            </div>
+                          )}
 
                           {camp.dmWebhookUrl && (
                             <div className="stat-chip" style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}>
