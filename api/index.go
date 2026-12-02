@@ -229,7 +229,7 @@ func (c *CryptoManager) VerifyToken(token, ip string) (string, error) {
 	if time.Now().Unix() > claims.Exp {
 		return "", errors.New("session expired")
 	}
-	if (os.Getenv("VERCEL") != "1" || os.Getenv("STRICT_IP_BIND") == "1") && claims.IP != "" && ip != "" && claims.IP != ip {
+	if os.Getenv("STRICT_IP_BIND") == "1" && claims.IP != "" && ip != "" && claims.IP != ip {
 		return "", errors.New("session IP mismatch")
 	}
 	return claims.UserID, nil
@@ -1843,20 +1843,23 @@ func (rl *RateLimiter) Allow(ip string) bool {
 	return true
 }
 
-func isTrustedProxyRemote(remoteAddr string) bool {
+func isTrustedProxyRemote(r *http.Request) bool {
 	if os.Getenv("VERCEL") == "1" || os.Getenv("TRUST_PROXY") == "1" {
 		return true
 	}
-	host, _, err := net.SplitHostPort(remoteAddr)
+	if strings.TrimSpace(r.Header.Get("CF-Connecting-IP")) != "" && strings.TrimSpace(r.Header.Get("CF-Ray")) != "" {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		host = remoteAddr
+		host = r.RemoteAddr
 	}
 	ip := net.ParseIP(strings.TrimSpace(host))
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate())
 }
 
 func ClientIP(r *http.Request) string {
-	if isTrustedProxyRemote(r.RemoteAddr) {
+	if isTrustedProxyRemote(r) {
 		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
 			return cf
 		}
