@@ -26,6 +26,7 @@ import {
   Send,
 } from 'lucide-react';
 import { api } from '../api.js';
+import { ConfirmModal } from './ConfirmModal.jsx';
 
 function formatExpiry(expiresAt) {
   if (!expiresAt) return 'Lifetime';
@@ -87,6 +88,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
+  const [confirmAction, setConfirmAction] = useState(null);
   const [issuedCreds, setIssuedCreds] = useState(null);
   const [copied, setCopied] = useState(false);
 
@@ -319,6 +321,19 @@ export function AdminPanel({ activeTab = 'tickets' }) {
     }
   }
 
+  function requestBulkDelete() {
+    if (selectedIds.length === 0 || bulkBusy) return;
+    setConfirmAction({
+      title: `Delete ${selectedIds.length} Ticket(s)?`,
+      message: 'Selected tickets will be permanently removed.',
+      confirmLabel: 'Delete Selected',
+      onConfirm: () => {
+        setConfirmAction(null);
+        handleBulkDelete();
+      },
+    });
+  }
+
   async function handleBulkDelete() {
     if (selectedIds.length === 0 || bulkBusy) return;
     setBulkBusy(true);
@@ -448,21 +463,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      {toast && (
-        <div
-          style={{
-            padding: '10px 14px',
-            borderRadius: 9,
-            background: 'rgba(59, 130, 246, 0.14)',
-            border: '1px solid rgba(59, 130, 246, 0.35)',
-            color: '#93c5fd',
-            fontSize: 13,
-            fontWeight: 500,
-          }}
-        >
-          {toast}
-        </div>
-      )}
+      {toast && <div className="floating-toast">{toast}</div>}
 
       {/* KPI Strip */}
       <section
@@ -670,7 +671,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                   type="button"
                   className="btn btn-danger btn-sm"
                   disabled={bulkBusy}
-                  onClick={handleBulkDelete}
+                  onClick={requestBulkDelete}
                 >
                   <Trash2 size={13} /> Delete Selected
                 </button>
@@ -840,7 +841,17 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                       <button
                         type="button"
                         className="btn btn-danger btn-sm"
-                        onClick={() => handleDeleteTicket(activeTicket)}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: `Delete Ticket ${activeTicket.id}?`,
+                            message: `Permanently delete ticket from ${activeTicket.email}?`,
+                            confirmLabel: 'Delete Ticket',
+                            onConfirm: () => {
+                              setConfirmAction(null);
+                              handleDeleteTicket(activeTicket);
+                            },
+                          })
+                        }
                       >
                         <Trash2 size={13} />
                       </button>
@@ -1295,7 +1306,17 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                             <button
                               type="button"
                               className="btn btn-danger btn-sm"
-                              onClick={() => handleDeleteUser(u)}
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Remove User?',
+                                  message: `Permanently remove ${u.email} and revoke their access?`,
+                                  confirmLabel: 'Remove User',
+                                  onConfirm: () => {
+                                    setConfirmAction(null);
+                                    handleDeleteUser(u);
+                                  },
+                                })
+                              }
                             >
                               <Trash2 size={13} />
                             </button>
@@ -1571,6 +1592,15 @@ export function AdminPanel({ activeTab = 'tickets' }) {
           </section>
         </>
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title}
+        message={confirmAction?.message}
+        confirmLabel={confirmAction?.confirmLabel}
+        onConfirm={confirmAction?.onConfirm}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 }

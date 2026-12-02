@@ -34,6 +34,7 @@ import { CreateCampaignModal } from './CreateCampaignModal.jsx';
 import { TicketModal } from './TicketModal.jsx';
 import { OnboardingTour } from './OnboardingTour.jsx';
 import { CircuitLoader } from './CircuitLoader.jsx';
+import { ConfirmModal } from './ConfirmModal.jsx';
 
 function safeStorageGet(key) {
   try {
@@ -130,6 +131,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [toast, setToast] = useState('');
   const [dashError, setDashError] = useState('');
   const [initialLoading, setInitialLoading] = useState(true);
+  const [confirmAction, setConfirmAction] = useState(null);
 
   // Standalone DM Auto-Responder state
   const [arOpen, setArOpen] = useState(false);
@@ -571,21 +573,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             {dashError}
           </div>
         )}
-        {toast && (
-          <div
-            style={{
-              padding: '10px 14px',
-              borderRadius: 9,
-              background: 'rgba(59, 130, 246, 0.14)',
-              border: '1px solid rgba(59, 130, 246, 0.35)',
-              color: '#93c5fd',
-              fontSize: 13,
-              fontWeight: 500,
-            }}
-          >
-            {toast}
-          </div>
-        )}
+        {toast && <div className="floating-toast">{toast}</div>}
 
         {activeTab === 'dashboard' && initialLoading ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -751,7 +739,17 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                           type="button"
                           className="icon-btn"
                           disabled={busyId === acc.id}
-                          onClick={() => handleDeleteAccount(acc.id)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: 'Remove Discord Account?',
+                              message: `Disconnect @${acc.username} from Owlcast? Linked campaigns will pause.`,
+                              confirmLabel: 'Remove Account',
+                              onConfirm: () => {
+                                setConfirmAction(null);
+                                handleDeleteAccount(acc.id);
+                              },
+                            })
+                          }
                           title="Remove account"
                         >
                           <Trash2 size={14} />
@@ -878,7 +876,17 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                               type="button"
                               className="btn btn-danger btn-sm"
                               disabled={busyId === camp.id}
-                              onClick={() => handleDeleteCampaign(camp.id)}
+                              onClick={() =>
+                                setConfirmAction({
+                                  title: 'Delete Campaign?',
+                                  message: `Permanently delete "${camp.name}"? This cannot be undone.`,
+                                  confirmLabel: 'Delete Campaign',
+                                  onConfirm: () => {
+                                    setConfirmAction(null);
+                                    handleDeleteCampaign(camp.id);
+                                  },
+                                })
+                              }
                               title="Delete campaign"
                             >
                               <Trash2 size={13} />
@@ -1365,6 +1373,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           }}
         />
       )}
+
+      <ConfirmModal
+        open={Boolean(confirmAction)}
+        title={confirmAction?.title}
+        message={confirmAction?.message}
+        confirmLabel={confirmAction?.confirmLabel}
+        onConfirm={confirmAction?.onConfirm}
+        onCancel={() => setConfirmAction(null)}
+      />
 
       <OnboardingTour
         open={showTutorial && activeTab === 'dashboard' && !initialLoading}

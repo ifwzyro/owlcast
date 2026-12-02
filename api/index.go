@@ -1402,6 +1402,7 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 	}
 
 	guilds := make(map[string]string)
+	privateChannelTypes := make(map[string]int) // channelID -> Discord channel type (1 = DM, 3 = Group DM)
 	var lastSeq *int64
 	hbCancel := func() {}
 	defer func() { hbCancel() }()
@@ -1494,6 +1495,10 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 						ID   string `json:"id"`
 						Name string `json:"name"`
 					} `json:"guilds"`
+					PrivateChannels []struct {
+						ID   string `json:"id"`
+						Type int    `json:"type"`
+					} `json:"private_channels"`
 				}
 				if json.Unmarshal(pkt.D, &ready) == nil {
 					if ready.User.ID != "" {
@@ -1504,6 +1509,19 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 							guilds[g.ID] = g.Name
 						}
 					}
+					for _, pc := range ready.PrivateChannels {
+						if pc.ID != "" && pc.Type != 0 {
+							privateChannelTypes[pc.ID] = pc.Type
+						}
+					}
+				}
+			case "CHANNEL_CREATE", "CHANNEL_UPDATE":
+				var ch struct {
+					ID   string `json:"id"`
+					Type int    `json:"type"`
+				}
+				if json.Unmarshal(pkt.D, &ch) == nil && ch.ID != "" && ch.Type != 0 {
+					privateChannelTypes[ch.ID] = ch.Type
 				}
 			case "GUILD_CREATE":
 				var g struct {
@@ -1584,8 +1602,30 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 					}
 				}
 
-				// DM-only Auto-Reply (never auto-replies to server pings)
+				// 1-on-1 DM-only Auto-Reply (never auto-replies to Group DMs [type 3] or server pings)
 				if isDM {
+					chType, known := privateChannelTypes[msg.ChannelID]
+					if !known {
+						cReq, cErr := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/channels/%s", discordAPIBase, msg.ChannelID), nil)
+						if cErr == nil {
+							applyDiscordHeaders(cReq, token)
+							if cResp, dErr := e.doDiscordREST(accountID, cReq); dErr == nil {
+								cBody, _ := io.ReadAll(io.LimitReader(cResp.Body, 1<<16))
+								_ = cResp.Body.Close()
+								var chInfo struct {
+									Type int `json:"type"`
+								}
+								if cResp.StatusCode >= 200 && cResp.StatusCode < 300 && json.Unmarshal(cBody, &chInfo) == nil && chInfo.Type != 0 {
+									chType = chInfo.Type
+									privateChannelTypes[msg.ChannelID] = chType
+									known = true
+								}
+							}
+						}
+					}
+					if known && chType != 1 {
+						continue
+					}
 					if replyText, cooldownMin, ok := e.getAutoReplyForAccount(accountID); ok {
 						cooldownKey := accountID + ":" + msg.Author.ID
 						cooldownDur := time.Duration(cooldownMin) * time.Minute
