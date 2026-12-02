@@ -7,35 +7,49 @@ import {
   Monitor,
   Smartphone,
   ShieldCheck,
-  Search,
   Globe,
   Terminal,
   CheckCircle2,
   ArrowRight,
   Play,
   Pause,
+  ExternalLink,
+  Puzzle,
+  MousePointer2,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { OwlWizardLogo } from './WizardIcons.jsx';
 
+const EXTENSION_URL =
+  'https://chromewebstore.google.com/detail/discord-get-user-token/accgjfooejbpdchkfpngkjjdekkcbnfd';
+
 const DESKTOP_STEPS = [
   {
     id: 1,
-    title: 'Open Discord Web & Press F12',
-    desc: 'Log into discord.com/app in Chrome, Edge, or Brave, then press F12 (or Ctrl + Shift + I on Windows / Cmd + Option + I on Mac) to open Developer Tools.',
-    shortcut: 'F12 / Ctrl+Shift+I',
+    title: 'Install the Chrome Extension',
+    points: [
+      'Open the Discord Get User Token extension in Chrome Web Store.',
+      'Click "Add to Chrome" and pin the puzzle/extension icon to your toolbar.',
+    ],
+    badge: 'Step 1 · Install',
   },
   {
     id: 2,
-    title: 'Open Network Tab & Filter "messages"',
-    desc: 'Click the Network tab at the top of DevTools, type "messages" in the Filter box, then send any message or switch channels in Discord.',
-    shortcut: 'Network -> Filter: messages',
+    title: 'Open & Log In to discord.com',
+    points: [
+      'Make sure you are signed in to your account on discord.com.',
+      'Keep the discord.com tab open, then click the Extension icon in your top-right toolbar.',
+    ],
+    badge: 'Step 2 · Open Discord',
   },
   {
     id: 3,
-    title: 'Click Request -> Copy "authorization"',
-    desc: 'Click any "messages" or "@me" entry, open the Headers tab, scroll down to Request Headers, and copy the entire "authorization" value.',
-    shortcut: 'Headers -> authorization',
+    title: 'Click "Get Token" & Copy',
+    points: [
+      'Inside the extension popup, click the blue "Get Token" button.',
+      'Your token appears in the box — copy it and paste it below. (If it shows NULL, reload discord.com and click again.)',
+    ],
+    badge: 'Step 3 · Copy Token',
   },
 ];
 
@@ -46,7 +60,6 @@ export function TokenGuidePage({ onNavigate }) {
   const [activeStep, setActiveStep] = useState(0);
   const [autoPlay, setAutoPlay] = useState(true);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
-  const [copiedMockToken, setCopiedMockToken] = useState(false);
 
   const [token, setToken] = useState('');
   const [connecting, setConnecting] = useState(false);
@@ -57,7 +70,7 @@ export function TokenGuidePage({ onNavigate }) {
     if (!autoPlay || platform !== 'desktop') return;
     const id = setInterval(() => {
       setActiveStep((s) => (s + 1) % DESKTOP_STEPS.length);
-    }, 3400);
+    }, 3200);
     return () => clearInterval(id);
   }, [autoPlay, platform]);
 
@@ -69,11 +82,6 @@ export function TokenGuidePage({ onNavigate }) {
     } catch {
       // ignore clipboard errors
     }
-  }
-
-  function triggerMockCopy() {
-    setCopiedMockToken(true);
-    setTimeout(() => setCopiedMockToken(false), 1800);
   }
 
   async function handleConnectToken(e) {
@@ -90,6 +98,14 @@ export function TokenGuidePage({ onNavigate }) {
       setConnecting(false);
     }
   }
+
+  // Animated cursor coordinates inside the desktop browser mockup
+  const cursorPos =
+    activeStep === 0
+      ? { top: '14%', left: '78%' }
+      : activeStep === 1
+        ? { top: '12%', left: '89%' }
+        : { top: '63%', left: '68%' };
 
   return (
     <div className="app-shell">
@@ -136,11 +152,11 @@ export function TokenGuidePage({ onNavigate }) {
                 Encrypted with AES-256-GCM · Member-Only Guide
               </div>
               <h1 className="card-title" style={{ fontSize: 22 }}>
-                How to Get Your Discord Token in 15 Seconds
+                How to Get Your Discord Token in 10 Seconds
               </h1>
               <p className="card-subtitle">
-                Follow the animated visual walkthrough below, then paste your token at the bottom to
-                connect your account directly.
+                Use the 1-click Chrome extension on PC, or the Console snippet on mobile/Kiwi
+                Browser, then paste your token below.
               </p>
             </div>
 
@@ -151,7 +167,7 @@ export function TokenGuidePage({ onNavigate }) {
                 onClick={() => setPlatform('desktop')}
               >
                 <Monitor size={14} />
-                Desktop Browser
+                PC (Extension)
               </button>
               <button
                 type="button"
@@ -170,24 +186,31 @@ export function TokenGuidePage({ onNavigate }) {
             className="card anim-fade-up"
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
               gap: 22,
               alignItems: 'center',
             }}
           >
-            {/* Left: Clickable 3 Steps */}
+            {/* Left: Pointed Steps + Extension Install CTA */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                  Step-by-Step Guide
-                </span>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 2 }}>
+                <a
+                  href={EXTENSION_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary btn-sm"
+                >
+                  <Puzzle size={13} />
+                  Install Discord Get User Token
+                  <ExternalLink size={12} />
+                </a>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => setAutoPlay((p) => !p)}
                 >
                   {autoPlay ? <Pause size={12} /> : <Play size={12} />}
-                  {autoPlay ? 'Pause Preview' : 'Auto-Play'}
+                  {autoPlay ? 'Pause' : 'Auto-Play'}
                 </button>
               </div>
 
@@ -203,7 +226,7 @@ export function TokenGuidePage({ onNavigate }) {
                     }}
                     style={{
                       textAlign: 'left',
-                      padding: '14px 15px',
+                      padding: '13px 15px',
                       borderRadius: 11,
                       cursor: 'pointer',
                       border: isActive
@@ -215,30 +238,34 @@ export function TokenGuidePage({ onNavigate }) {
                       transition: 'all 0.25s ease',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 5 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
                       <span style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
                         {st.id}. {st.title}
                       </span>
-                      <span className="stat-chip mono" style={{ fontSize: 10.5, padding: '2px 7px' }}>
-                        {st.shortcut}
+                      <span className="pill-tag" style={{ marginBottom: 0, fontSize: 10.5 }}>
+                        {st.badge}
                       </span>
                     </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                      {st.desc}
-                    </div>
+                    <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                      {st.points.map((pt, pIdx) => (
+                        <li key={pIdx}>{pt}</li>
+                      ))}
+                    </ul>
                   </button>
                 );
               })}
             </div>
 
-            {/* Right: Animated Live Visual Preview */}
+            {/* Right: Animated Browser + Extension Popup Preview with Cursor */}
             <div
               style={{
+                position: 'relative',
                 background: '#0b0c12',
                 border: '1px solid #242636',
                 borderRadius: 14,
                 overflow: 'hidden',
                 boxShadow: '0 18px 40px rgba(0, 0, 0, 0.45)',
+                minHeight: 300,
               }}
             >
               {/* Mock Browser Top Bar */}
@@ -247,16 +274,18 @@ export function TokenGuidePage({ onNavigate }) {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  gap: 8,
                   padding: '9px 12px',
                   background: '#131520',
                   borderBottom: '1px solid #232535',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                   <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#ef4444' }} />
                   <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#f59e0b' }} />
                   <span style={{ width: 9, height: 9, borderRadius: '50%', background: '#22c55e' }} />
                 </div>
+
                 <div
                   className="mono"
                   style={{
@@ -264,168 +293,149 @@ export function TokenGuidePage({ onNavigate }) {
                     alignItems: 'center',
                     gap: 6,
                     fontSize: 11,
-                    color: '#a1a1aa',
+                    color: '#d4d4d8',
                     background: '#0b0c12',
                     padding: '3px 10px',
                     borderRadius: 6,
                     border: activeStep === 0 ? '1px solid #60a5fa' : '1px solid #232535',
-                    boxShadow: activeStep === 0 ? '0 0 14px rgba(59,130,246,0.45)' : 'none',
-                    transition: 'all 0.3s ease',
                   }}
                 >
                   <Globe size={11} color="#60a5fa" />
-                  discord.com/channels/@me
+                  {activeStep === 0 ? 'chromewebstore.google.com' : 'discord.com/channels/@me'}
                 </div>
-                <span className="mono" style={{ fontSize: 10.5, color: activeStep === 0 ? '#60a5fa' : '#71717a' }}>
-                  {activeStep === 0 ? 'Press F12' : 'DevTools'}
-                </span>
-              </div>
 
-              {/* Split View: Discord App + DevTools */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.35fr', minHeight: 255 }}>
-                {/* Mock Discord Left Side */}
+                {/* Toolbar Extension Icon */}
                 <div
                   style={{
-                    padding: 12,
-                    borderRight: '1px solid #202230',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    background: '#0e1018',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '4px 7px',
+                    borderRadius: 6,
+                    background: activeStep >= 1 ? 'rgba(88, 101, 242, 0.24)' : 'rgba(255,255,255,0.04)',
+                    border: activeStep === 1 ? '1px solid #818cf8' : '1px solid #2a2d3d',
+                    boxShadow: activeStep === 1 ? '0 0 14px rgba(88, 101, 242, 0.55)' : 'none',
+                    transition: 'all 0.3s ease',
                   }}
                 >
-                  <div>
-                    <div style={{ fontSize: 11, fontWeight: 700, color: '#a1a1aa', marginBottom: 8 }}>
-                      # general
-                    </div>
-                    <div
-                      style={{
-                        background: '#171926',
-                        padding: '7px 9px',
-                        borderRadius: 7,
-                        fontSize: 11.5,
-                        color: '#d4d4d8',
-                        marginBottom: 6,
-                      }}
-                    >
-                      Send any message to trigger a request
-                    </div>
-                  </div>
+                  <Puzzle size={13} color="#a5b4fc" />
+                </div>
+              </div>
 
-                  <div
-                    style={{
-                      padding: '7px 9px',
-                      borderRadius: 7,
-                      background: '#171926',
-                      border: activeStep === 1 ? '1px solid rgba(96, 165, 250, 0.6)' : '1px solid #232535',
-                      fontSize: 11,
-                      color: '#9ca3af',
-                    }}
-                  >
-                    Message #general…
-                  </div>
+              {/* Browser Canvas */}
+              <div style={{ position: 'relative', padding: 16, minHeight: 256, background: '#0e1018' }}>
+                {/* Background Discord / Store hint */}
+                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 10 }}>
+                  {activeStep === 0
+                    ? 'Chrome Web Store -> Add "Discord Get User Token"'
+                    : 'Logged in as @your_account on discord.com'}
                 </div>
 
-                {/* Mock DevTools Right Side */}
-                <div style={{ padding: 10, display: 'flex', flexDirection: 'column', gap: 8, background: '#0b0c12' }}>
-                  {/* DevTools Tabs */}
-                  <div style={{ display: 'flex', gap: 8, fontSize: 10.5, borderBottom: '1px solid #202230', paddingBottom: 6 }}>
-                    <span style={{ color: '#71717a' }}>Elements</span>
-                    <span style={{ color: '#71717a' }}>Console</span>
-                    <span
-                      style={{
-                        color: activeStep >= 1 ? '#60a5fa' : '#a1a1aa',
-                        fontWeight: 700,
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                        background: activeStep === 1 ? 'rgba(59,130,246,0.2)' : 'transparent',
-                        border: activeStep === 1 ? '1px solid rgba(96,165,250,0.6)' : '1px solid transparent',
-                      }}
-                    >
-                      Network
-                    </span>
-                  </div>
-
-                  {/* Filter Bar */}
+                {activeStep === 0 && (
                   <div
-                    className="mono"
                     style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      fontSize: 10.5,
-                      padding: '4px 8px',
-                      borderRadius: 5,
-                      background: '#131520',
-                      border: activeStep === 1 ? '1px solid #60a5fa' : '1px solid #232535',
-                      color: '#e4e4e7',
-                    }}
-                  >
-                    <Search size={11} color="#60a5fa" />
-                    <span>messages</span>
-                  </div>
-
-                  {/* Matched Request Row */}
-                  <div
-                    className="mono"
-                    style={{
+                      padding: 14,
+                      borderRadius: 10,
+                      background: '#141724',
+                      border: '1px solid #262a3d',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      fontSize: 10.5,
-                      padding: '5px 8px',
-                      borderRadius: 5,
-                      background: activeStep >= 1 ? 'rgba(59, 130, 246, 0.14)' : '#131520',
-                      border: '1px solid rgba(96, 165, 250, 0.35)',
-                      color: '#93c5fd',
+                      gap: 10,
                     }}
                   >
-                    <span>POST messages</span>
-                    <span style={{ color: '#4ade80' }}>200</span>
-                  </div>
-
-                  {/* Headers Panel */}
-                  <div
-                    style={{
-                      flex: 1,
-                      padding: 8,
-                      borderRadius: 6,
-                      background: '#11131d',
-                      border: activeStep === 2 ? '1px solid #fbbf24' : '1px solid #202230',
-                      boxShadow: activeStep === 2 ? '0 0 18px rgba(251, 191, 36, 0.25)' : 'none',
-                      transition: 'all 0.3s ease',
-                    }}
-                  >
-                    <div style={{ fontSize: 10, color: '#71717a', marginBottom: 6, fontWeight: 700 }}>
-                      Request Headers
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13.5 }}>Discord Get User Token</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Chrome Web Store Extension</div>
                     </div>
-                    <div className="mono" style={{ fontSize: 10, color: '#71717a', marginBottom: 4 }}>
-                      accept: */*
+                    <span
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 8,
+                        background: '#2563eb',
+                        color: '#fff',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Add to Chrome
+                    </span>
+                  </div>
+                )}
+
+                {/* Extension Popup Card (appears on Step 2 & 3) */}
+                {activeStep >= 1 && (
+                  <div
+                    className="anim-fade-up"
+                    style={{
+                      marginLeft: 'auto',
+                      maxWidth: 250,
+                      background: '#2b2d31',
+                      border: '2px solid #5865F2',
+                      borderRadius: 10,
+                      padding: 14,
+                      boxShadow: '0 16px 36px rgba(0, 0, 0, 0.6)',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, fontWeight: 700, color: '#dbdee1', marginBottom: 6, letterSpacing: '0.03em' }}>
+                      DISCORD TOKEN
                     </div>
                     <div
                       className="mono"
-                      onClick={triggerMockCopy}
                       style={{
+                        height: 34,
+                        borderRadius: 6,
+                        background: '#1e1f22',
+                        border: activeStep === 2 ? '1px solid #4ade80' : '1px solid #141518',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 6,
-                        fontSize: 10.5,
-                        padding: '5px 7px',
-                        borderRadius: 5,
-                        cursor: 'pointer',
-                        background: activeStep === 2 ? 'rgba(251, 191, 36, 0.14)' : 'rgba(255,255,255,0.03)',
-                        border: activeStep === 2 ? '1px solid rgba(251, 191, 36, 0.6)' : '1px solid transparent',
-                        color: '#fbbf24',
+                        padding: '0 10px',
+                        fontSize: 11.5,
+                        color: activeStep === 2 ? '#4ade80' : '#71717a',
+                        transition: 'all 0.3s ease',
+                        marginBottom: 10,
                       }}
                     >
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        authorization: MTIzNDU2Nzg5...
-                      </span>
-                      {copiedMockToken ? <Check size={12} color="#4ade80" /> : <Copy size={12} />}
+                      {activeStep === 2 ? 'MTIzNDU2Nzg5MDEyMzQ1...' : 'Click Get Token below'}
+                    </div>
+                    <div
+                      style={{
+                        width: '100%',
+                        textAlign: 'center',
+                        padding: '8px 12px',
+                        borderRadius: 6,
+                        background: '#5865F2',
+                        color: '#ffffff',
+                        fontSize: 12.5,
+                        fontWeight: 600,
+                        boxShadow: activeStep === 2 ? '0 0 18px rgba(88, 101, 242, 0.7)' : 'none',
+                        transform: activeStep === 2 ? 'scale(0.97)' : 'scale(1)',
+                        transition: 'all 0.25s ease',
+                      }}
+                    >
+                      Get Token
+                    </div>
+                    <div style={{ fontSize: 10, color: '#949ba4', marginTop: 8, lineHeight: 1.35 }}>
+                      If it shows NULL, reload discord.com or open your Profile page.
                     </div>
                   </div>
-                </div>
+                )}
+              </div>
+
+              {/* Smooth Animated Mouse Cursor */}
+              <div
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: cursorPos.top,
+                  left: cursorPos.left,
+                  transition: 'top 0.55s cubic-bezier(0.22, 1, 0.36, 1), left 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
+                  pointerEvents: 'none',
+                  zIndex: 10,
+                  filter: 'drop-shadow(0 4px 10px rgba(0, 0, 0, 0.75))',
+                }}
+              >
+                <MousePointer2 size={22} color="#ffffff" fill="#3b82f6" />
               </div>
             </div>
           </section>
@@ -435,7 +445,7 @@ export function TokenGuidePage({ onNavigate }) {
               <div>
                 <h2 className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <Terminal size={17} color="#60a5fa" />
-                  1-Line Console Snippet (Desktop or Kiwi/Mobile DevTools)
+                  1-Line Console Snippet (Phone / Kiwi Browser)
                 </h2>
                 <p className="card-subtitle">
                   On a phone, open Discord in <strong>Kiwi Browser</strong> (Android) or desktop Chrome

@@ -105,10 +105,10 @@ export function AddAccountModal({ onClose, onAdded, onNavigate }) {
             </button>
             {openFaq === 'how' && (
               <div className="accordion-body">
-                Open Discord in your browser, press <span className="mono">F12</span> (DevTools) →
-                Network tab → send a message or switch channels → click any{' '}
-                <span className="mono">messages</span> or <span className="mono">@me</span> request →
-                copy the <span className="mono">authorization</span> header value.
+                1. Install the <strong>Discord Get User Token</strong> Chrome extension.<br />
+                2. Open and log into <span className="mono">discord.com</span>.<br />
+                3. Click the extension icon and press <strong>Get Token</strong> (or open the full
+                visual guide above).
               </div>
             )}
           </div>

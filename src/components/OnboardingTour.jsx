@@ -16,7 +16,7 @@ const TOUR_STEPS = [
     title: 'Connect Your Discord Account',
     description:
       'Click "Connect Account" and paste your Discord token. Owlcast verifies your profile and encrypts the token with AES-256-GCM.',
-    tip: 'In Discord web: press F12 → Network → click any "messages" request → copy the "authorization" header.',
+    tip: 'Don\'t have your token? Click "Click here to get your token" inside the Connect Account popup to open the 10-second extension guide.',
   },
   {
     selector: '[data-tour="create-campaign"]',
