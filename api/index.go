@@ -3494,6 +3494,11 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, user *User) 
 
 func (s *Server) Router(serveStatic bool) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/.well-known/discord", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("dh=a079ca3472a55a69746acd480076241eb8dbaa8c"))
+	})
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.Handle("/api/auth/login", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleLogin)))
 	mux.HandleFunc("/api/auth/security-config", s.handleSecurityConfig)
