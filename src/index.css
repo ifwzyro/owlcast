@@ -1055,3 +1055,96 @@ input:checked + .slider:before {
     padding: 18px 16px;
   }
 }
+
+/* Interactive Spotlight Onboarding Tour */
+.tour-root {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  pointer-events: none;
+}
+
+.tour-blur-pane {
+  position: fixed;
+  background: rgba(5, 6, 11, 0.72);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  pointer-events: auto;
+  transition: all 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tour-spotlight-box {
+  position: fixed;
+  border-radius: 14px;
+  border: 2px solid #60a5fa;
+  pointer-events: none;
+  transition: all 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tourPulseRing 1.8s ease-in-out infinite;
+}
+
+@keyframes tourPulseRing {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25), 0 0 24px rgba(59, 130, 246, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(96, 165, 250, 0.18), 0 0 36px rgba(96, 165, 250, 0.7);
+  }
+}
+
+.tour-card {
+  position: fixed;
+  pointer-events: auto;
+  background: linear-gradient(180deg, #161824 0%, #101118 100%);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 20px 45px rgba(0, 0, 0, 0.65), 0 0 24px rgba(59, 130, 246, 0.2);
+  transition: top 0.34s cubic-bezier(0.22, 1, 0.36, 1), left 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 1205;
+}
+
+.tour-arrow {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: #161824;
+  border-left: 1px solid rgba(96, 165, 250, 0.55);
+  border-top: 1px solid rgba(96, 165, 250, 0.55);
+  transform: rotate(45deg);
+}
+
+.tour-arrow-top {
+  top: -8px;
+  animation: tourArrowUp 1.3s ease-in-out infinite;
+}
+
+.tour-arrow-bottom {
+  bottom: -8px;
+  background: #101118;
+  border-left: none;
+  border-top: none;
+  border-right: 1px solid rgba(96, 165, 250, 0.55);
+  border-bottom: 1px solid rgba(96, 165, 250, 0.55);
+  animation: tourArrowDown 1.3s ease-in-out infinite;
+}
+
+@keyframes tourArrowUp {
+  0%,
+  100% {
+    transform: translateY(0) rotate(45deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(45deg);
+  }
+}
+
+@keyframes tourArrowDown {
+  0%,
+  100% {
+    transform: translateY(0) rotate(45deg);
+  }
+  50% {
+    transform: translateY(4px) rotate(45deg);
+  }
+}

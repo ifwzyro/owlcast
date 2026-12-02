@@ -32,6 +32,7 @@ import { OwlWizardLogo, WandIcon } from './WizardIcons.jsx';
 import { AddAccountModal } from './AddAccountModal.jsx';
 import { CreateCampaignModal } from './CreateCampaignModal.jsx';
 import { TicketModal } from './TicketModal.jsx';
+import { OnboardingTour } from './OnboardingTour.jsx';
 
 function safeStorageGet(key) {
   try {
@@ -372,7 +373,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               <span>Owlcast</span>
             </a>
 
-            <nav className="nav-links">
+            <nav className="nav-links" data-tour="nav-tabs">
               <button
                 type="button"
                 className={`nav-pill ${activeTab === 'dashboard' ? 'active' : ''}`}
@@ -508,7 +509,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             )}
           </div>
         </div>
-        <div className="mobile-nav">
+        <div className="mobile-nav" data-tour="nav-tabs">
           <button
             type="button"
             className={`nav-pill ${activeTab === 'dashboard' ? 'active' : ''}`}
@@ -557,189 +558,9 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
 
         {activeTab === 'dashboard' && (
           <>
-            {/* Interactive 3-Step Onboarding & Tutorial */}
-            {showTutorial && (
-              <section className="card card-highlight anim-fade-up">
-                <div className="card-header" style={{ marginBottom: 10 }}>
-                  <div>
-                    <div className="pill-tag" style={{ marginBottom: 6 }}>
-                      <WandIcon size={12} />
-                      Quick-Start Tutorial · {stepsDoneCount}/3 Completed
-                    </div>
-                    <h2 className="card-title">{t(lang, 'setupTitle')}</h2>
-                    <p className="card-subtitle">
-                      Follow these 3 steps to start sending messages safely.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => toggleTutorial(false)}
-                  >
-                    Hide Tutorial
-                  </button>
-                </div>
-
-                <div className="progress-track" style={{ marginTop: 6, marginBottom: 16 }}>
-                  <div
-                    className="progress-fill"
-                    style={{ width: `${Math.round((stepsDoneCount / 3) * 100)}%` }}
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
-                    gap: 12,
-                  }}
-                >
-                  {/* Step 1 */}
-                  <div
-                    className="account-item"
-                    style={{
-                      flexDirection: 'column',
-                      alignItems: 'stretch',
-                      gap: 10,
-                      borderColor: !step1Done ? 'rgba(59, 130, 246, 0.55)' : undefined,
-                      background: !step1Done ? 'rgba(59, 130, 246, 0.06)' : undefined,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
-                        {step1Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
-                        1. Connect Discord
-                      </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {!step1Done && (
-                          <span className="pill-tag" style={{ marginBottom: 0, fontSize: 10.5 }}>
-                            → Start Here
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 24, height: 24 }}
-                          onClick={() => setOpenTip(openTip === 1 ? null : 1)}
-                          title="Show mini tutorial"
-                        >
-                          {openTip === 1 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                        </button>
-                      </div>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      Add your Discord token so Owlcast can send messages from your account.
-                    </div>
-                    {openTip === 1 && (
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', background: '#101014', padding: '8px 10px', borderRadius: 7, lineHeight: 1.5 }}>
-                        Open Discord in browser → <span className="mono">F12</span> → Network → click any <span className="mono">messages</span> request → copy <span className="mono">authorization</span> header.
-                      </div>
-                    )}
-                    {!step1Done && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        onClick={() => setShowAddAccount(true)}
-                      >
-                        <Plus size={13} /> {t(lang, 'addAccount')}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Step 2 */}
-                  <div
-                    className="account-item"
-                    style={{
-                      flexDirection: 'column',
-                      alignItems: 'stretch',
-                      gap: 10,
-                      borderColor: step1Done && !step2Done ? 'rgba(59, 130, 246, 0.55)' : undefined,
-                      background: step1Done && !step2Done ? 'rgba(59, 130, 246, 0.06)' : undefined,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
-                        {step2Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
-                        2. Create Campaign
-                      </span>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        {step1Done && !step2Done && (
-                          <span className="pill-tag" style={{ marginBottom: 0, fontSize: 10.5 }}>
-                            → Next Step
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 24, height: 24 }}
-                          onClick={() => setOpenTip(openTip === 2 ? null : 2)}
-                          title="Show mini tutorial"
-                        >
-                          {openTip === 2 ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                        </button>
-                      </div>
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      Write your message, set a delay, and paste target Channel IDs.
-                    </div>
-                    {openTip === 2 && (
-                      <div style={{ fontSize: 12, color: 'var(--text-muted)', background: '#101014', padding: '8px 10px', borderRadius: 7, lineHeight: 1.5 }}>
-                        Enable <strong>Developer Mode</strong> in Discord Settings → Advanced, then right-click any channel → <strong>Copy Channel ID</strong>.
-                      </div>
-                    )}
-                    {!step2Done && (
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={!step1Done}
-                        onClick={() => setShowCreateCampaign(true)}
-                      >
-                        <WandIcon size={13} /> {t(lang, 'createCampaign')}
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Step 3 */}
-                  <div
-                    className="account-item"
-                    style={{
-                      flexDirection: 'column',
-                      alignItems: 'stretch',
-                      gap: 10,
-                      borderColor: step1Done && step2Done && !step3Done ? 'rgba(59, 130, 246, 0.55)' : undefined,
-                      background: step1Done && step2Done && !step3Done ? 'rgba(59, 130, 246, 0.06)' : undefined,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 600, fontSize: 13.5 }}>
-                        {step3Done ? <CheckCircle2 size={16} color="#4ade80" /> : <Circle size={16} color="#60a5fa" />}
-                        3. Test &amp; Track Live
-                      </span>
-                      {step1Done && step2Done && !step3Done && (
-                        <span className="pill-tag" style={{ marginBottom: 0, fontSize: 10.5 }}>
-                          → Final Step
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                      Click <strong>Run Now</strong> on any campaign to test immediately and watch your sent counter climb.
-                    </div>
-                    {step2Done && !step3Done && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleRunNow(campaigns[0])}
-                      >
-                        <Zap size={13} color="#fbbf24" /> Run First Campaign Now
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </section>
-            )}
-
             {/* Clean KPI Summary Strip */}
             <section
+              data-tour="stats"
               className="anim-fade-up"
               style={{
                 display: 'grid',
@@ -815,6 +636,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 </div>
                 <button
                   type="button"
+                  data-tour="add-account"
                   className="btn btn-primary"
                   onClick={() => setShowAddAccount(true)}
                 >
@@ -883,7 +705,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             </section>
 
             {/* Owlcast Campaigns */}
-            <section className="card anim-fade-up">
+            <section className="card anim-fade-up" data-tour="campaigns-section">
               <div className="card-header">
                 <div>
                   <h2 className="card-title">{t(lang, 'campaignsTitle')}</h2>
@@ -891,6 +713,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 </div>
                 <button
                   type="button"
+                  data-tour="create-campaign"
                   className="btn btn-primary"
                   onClick={() => setShowCreateCampaign(true)}
                 >
@@ -1065,7 +888,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             </section>
 
             {/* Standalone DM Auto-Responder (Premium, Collapsible Dropdown) */}
-            <section className="card anim-fade-up" style={{ padding: 0, overflow: 'hidden' }}>
+            <section className="card anim-fade-up" data-tour="auto-responder" style={{ padding: 0, overflow: 'hidden' }}>
               <button
                 type="button"
                 className="accordion-trigger"
@@ -1454,6 +1277,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           }}
         />
       )}
+
+      <OnboardingTour
+        open={showTutorial && activeTab === 'dashboard'}
+        onClose={() => toggleTutorial(false)}
+      />
     </div>
   );
 }
