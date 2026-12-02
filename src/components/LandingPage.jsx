@@ -14,6 +14,10 @@ import {
   Crown,
   MessageCircle,
   PenLine,
+  Lock,
+  Check,
+  KeyRound,
+  Sliders,
 } from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
@@ -25,6 +29,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
   const [showTicket, setShowTicket] = useState(false);
   const [ticketSubject, setTicketSubject] = useState('');
   const [dmStep, setDmStep] = useState(2); // 0 = incoming, 1 = typing, 2 = replied
+  const [encPhase, setEncPhase] = useState(2); // 0 = plaintext, 1 = scrambling, 2 = sealed AES-256-GCM
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -33,9 +38,13 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
     const dmTimer = setInterval(() => {
       setDmStep((s) => (s + 1) % 3);
     }, 2600);
+    const encTimer = setInterval(() => {
+      setEncPhase((p) => (p + 1) % 3);
+    }, 2400);
     return () => {
       clearInterval(id);
       clearInterval(dmTimer);
+      clearInterval(encTimer);
     };
   }, []);
 
@@ -198,6 +207,12 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                     <span className="stat-chip mono">
                       <Hash size={12} /> 1294810293
                     </span>
+                    <span className="stat-chip mono">
+                      <Hash size={12} /> 1199266379
+                    </span>
+                  </div>
+                  <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    Spintax: &quot;&#123;Hey|Hi|Yo&#125; check my bio for stock&quot;
                   </div>
                 </div>
 
@@ -215,6 +230,164 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                     Paste channel IDs and click <strong>Create Campaign</strong>.
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* 3-Step Quick Flow: Connect -> Configure -> Launch */}
+        <section className="anim-fade-up">
+          <div style={{ textAlign: 'center', marginBottom: 18 }}>
+            <div className="pill-tag" style={{ marginBottom: 8 }}>
+              <WandIcon size={12} />
+              Connect -&gt; Configure -&gt; Launch
+            </div>
+            <h2 style={{ fontSize: 'clamp(22px, 3vw, 28px)', fontWeight: 700, margin: 0 }}>
+              From Zero to Running in 60 Seconds
+            </h2>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(240px, 100%), 1fr))',
+              gap: 14,
+            }}
+          >
+            <div className="card" style={{ padding: '18px 20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span className="pill-tag" style={{ marginBottom: 0 }}>
+                  <KeyRound size={12} />
+                  Step 1
+                </span>
+                <strong style={{ fontSize: 15 }}>Connect Token</strong>
+              </div>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                Paste your Discord token or follow our animated <span className="mono">/token</span> guide.
+                Sealed immediately with AES-256-GCM encryption.
+              </p>
+            </div>
+
+            <div className="card" style={{ padding: '18px 20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span className="pill-tag" style={{ marginBottom: 0 }}>
+                  <Sliders size={12} />
+                  Step 2
+                </span>
+                <strong style={{ fontSize: 15 }}>Pick Channels &amp; Spintax</strong>
+              </div>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                Add Channel IDs, write <span className="mono">&#123;Hi|Hey|Yo&#125;</span> variations, and
+                preview your exact post inside Discord&apos;s native chat UI before starting.
+              </p>
+            </div>
+
+            <div className="card" style={{ padding: '18px 20px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span className="pill-tag" style={{ marginBottom: 0 }}>
+                  <Send size={12} />
+                  Step 3
+                </span>
+                <strong style={{ fontSize: 15 }}>Auto-Send &amp; Log DMs</strong>
+              </div>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                Owlcast auto-learns channel slowmodes, routes REST calls through isolated proxies, and
+                forwards incoming DMs to your webhook.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Animated AES-256-GCM Token Security Showcase */}
+        <section className="card anim-fade-up" style={{ borderColor: 'rgba(34, 197, 94, 0.28)' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+              gap: 20,
+              alignItems: 'center',
+            }}
+          >
+            <div>
+              <div
+                className="pill-tag"
+                style={{
+                  marginBottom: 10,
+                  color: '#4ade80',
+                  borderColor: 'rgba(34, 197, 94, 0.35)',
+                  background: 'rgba(34, 197, 94, 0.1)',
+                }}
+              >
+                <Lock size={12} />
+                AES-256-GCM Vault Encryption
+              </div>
+              <h2 className="card-title" style={{ fontSize: 22, marginBottom: 8 }}>
+                Your Discord Token Never Sits in Plaintext
+              </h2>
+              <p className="card-subtitle" style={{ marginBottom: 12 }}>
+                Every token is encrypted with authenticated <strong>AES-256-GCM</strong> and a unique
+                96-bit random nonce before touching storage. Even database snapshots contain only
+                sealed ciphertext.
+              </p>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span className="stat-chip">
+                  <ShieldCheck size={12} color="#4ade80" /> Zero Plaintext Storage
+                </span>
+                <span className="stat-chip">
+                  <Lock size={12} color="#60a5fa" /> 96-Bit Random IV
+                </span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: '#0b0d14',
+                border: '1px solid #222638',
+                borderRadius: 12,
+                padding: '14px 16px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 }}>
+                <span className="mono" style={{ color: 'var(--text-muted)' }}>
+                  {encPhase === 0
+                    ? '1. Input Token'
+                    : encPhase === 1
+                      ? '2. Generating 96-bit Nonce + AES-256-GCM…'
+                      : '3. Sealed in Vault'}
+                </span>
+                <span
+                  className={`status-dot ${encPhase === 2 ? 'status-active' : 'status-paused'}`}
+                  style={{ fontSize: 11 }}
+                >
+                  {encPhase === 2 ? 'ENCRYPTED' : 'SEALING'}
+                </span>
+              </div>
+
+              <div
+                className="mono"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: '#111420',
+                  border:
+                    encPhase === 2
+                      ? '1px solid rgba(34, 197, 94, 0.45)'
+                      : '1px solid rgba(96, 165, 250, 0.4)',
+                  fontSize: 12,
+                  color: encPhase === 2 ? '#4ade80' : encPhase === 1 ? '#fbbf24' : '#e4e4e7',
+                  wordBreak: 'break-all',
+                  transition: 'all 0.3s ease',
+                  minHeight: 44,
+                }}
+              >
+                {encPhase === 0
+                  ? '"Trading items — DM @main for prices"'
+                  : encPhase === 1
+                    ? 'iv:9f82a1d4 · key:sha256(vault) -> XOR + GHASH...'
+                    : 'aes256gcm:v1:9f82a1d4e70b:4c91f8a27d3e9b01c88a71f4b2c9e03d'}
               </div>
             </div>
           </div>
@@ -515,6 +688,128 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                   <div>check my bio / dm @main</div>
                 </div>
               )}
+            </div>
+          </div>
+        </section>
+
+        {/* 2-Card Plan Comparison */}
+        <section className="anim-fade-up">
+          <div style={{ textAlign: 'center', marginBottom: 18 }}>
+            <div className="pill-tag" style={{ marginBottom: 8 }}>
+              <Crown size={12} />
+              Simple Access Plans
+            </div>
+            <h2 style={{ fontSize: 'clamp(22px, 3vw, 28px)', fontWeight: 700, margin: 0 }}>
+              Choose Standard or Unlock DM Auto-Responder
+            </h2>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+              gap: 16,
+            }}
+          >
+            {/* Standard Card */}
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 16 }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <h3 className="card-title" style={{ margin: 0 }}>Standard Access</h3>
+                  <span className="pill-tag" style={{ marginBottom: 0 }}>Invite-Only</span>
+                </div>
+                <p className="card-subtitle" style={{ marginBottom: 14 }}>
+                  Everything needed for safe automated Discord channel campaigns.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#60a5fa" /> Scheduled &amp; Spintax Campaigns
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#60a5fa" /> Auto-Slowmode &amp; REST Proxy Isolation
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#60a5fa" /> Real-Time DM &amp; Ping Webhook Logging
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#60a5fa" /> Discord Native Preview + /token Guide
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ width: '100%' }}
+                onClick={() => {
+                  setTicketSubject('Request Standard Access');
+                  setShowTicket(true);
+                }}
+              >
+                Ask Standard Access
+                <ArrowRight size={14} />
+              </button>
+            </div>
+
+            {/* Premium Card */}
+            <div
+              className="card"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 16,
+                borderColor: 'rgba(245, 158, 11, 0.45)',
+                background: 'linear-gradient(165deg, rgba(245, 158, 11, 0.08) 0%, rgba(17, 17, 20, 1) 60%)',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <h3 className="card-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <Crown size={17} color="#fbbf24" />
+                    Premium
+                  </h3>
+                  <span
+                    className="pill-tag"
+                    style={{
+                      marginBottom: 0,
+                      color: '#fbbf24',
+                      borderColor: 'rgba(245, 158, 11, 0.4)',
+                      background: 'rgba(245, 158, 11, 0.14)',
+                    }}
+                  >
+                    $4.99 / 2 Weeks
+                  </span>
+                </div>
+                <p className="card-subtitle" style={{ marginBottom: 14 }}>
+                  Only ~35¢/day — full automation plus 24/7 1-on-1 DM Auto-Responder.
+                </p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#fbbf24" /> Everything in Standard Access
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#fbbf24" /> 1-on-1 DM Auto-Responder (Skips Group DMs)
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#fbbf24" /> Unlimited Daily Messages &amp; Premium Badge
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#fbbf24" /> Priority Ticket Support
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ width: '100%' }}
+                onClick={() => {
+                  setTicketSubject('Buying Premium ($4.99 / 2 weeks)');
+                  setShowTicket(true);
+                }}
+              >
+                Buy Premium — $4.99 / 2w
+                <ArrowRight size={14} />
+              </button>
             </div>
           </div>
         </section>
