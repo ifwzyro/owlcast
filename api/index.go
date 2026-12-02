@@ -709,14 +709,16 @@ type SendResult struct {
 	OK           bool
 	MessageID    string
 	RateLimited  bool
+	Global       bool
 	Fatal        bool
 	RetryAfterMs int64
 	Error        string
 }
 
 type AccountGate struct {
-	mu            sync.Mutex
-	nextAllowedAt time.Time
+	mu                 sync.Mutex
+	nextAllowedAt      time.Time
+	channelNextAllowed map[string]time.Time
 }
 
 type SenderEngine struct {
@@ -829,6 +831,27 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	gate.mu.Lock()
 	defer gate.mu.Unlock()
 
+	cleanCh := strings.TrimSpace(channelID)
+	if gate.channelNextAllowed == nil {
+		gate.channelNextAllowed = make(map[string]time.Time)
+	}
+	if chUntil, ok := gate.channelNextAllowed[cleanCh]; ok {
+		if chWait := time.Until(chUntil); chWait > 3*time.Second {
+			return SendResult{
+				OK:           false,
+				RateLimited:  true,
+				RetryAfterMs: chWait.Milliseconds(),
+				Error:        fmt.Sprintf("Channel cooldown — waiting %.1fs", chWait.Seconds()),
+			}
+		} else if chWait > 0 {
+			select {
+			case <-time.After(chWait):
+			case <-ctx.Done():
+				return SendResult{OK: false, Error: "cancelled"}
+			}
+		}
+	}
+
 	if wait := time.Until(gate.nextAllowedAt); wait > 0 {
 		select {
 		case <-time.After(wait):
@@ -836,8 +859,6 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 			return SendResult{OK: false, Error: "cancelled"}
 		}
 	}
-
-	cleanCh := strings.TrimSpace(channelID)
 
 	if typingSim {
 		tReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/typing", discordAPIBase, cleanCh), nil)
@@ -876,11 +897,10 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 
 	if rem := resp.Header.Get("X-RateLimit-Remaining"); rem == "0" {
 		if resetAfter, err := strconv.ParseFloat(resp.Header.Get("X-RateLimit-Reset-After"), 64); err == nil && resetAfter > 0 {
-			gate.nextAllowedAt = time.Now().Add(time.Duration(resetAfter*1000+500) * time.Millisecond)
+			gate.channelNextAllowed[cleanCh] = time.Now().Add(time.Duration(resetAfter*1000+500) * time.Millisecond)
 		}
-	} else {
-		gate.nextAllowedAt = time.Now().Add(1500 * time.Millisecond)
 	}
+	gate.nextAllowedAt = time.Now().Add(time.Duration(2000+mrand.Intn(1000)) * time.Millisecond)
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		var okBody struct {
@@ -893,6 +913,7 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	var errBody struct {
 		Message    string   `json:"message"`
 		RetryAfter float64  `json:"retry_after"`
+		Global     bool     `json:"global"`
 		CaptchaKey []string `json:"captcha_key"`
 	}
 	_ = json.Unmarshal(bodyBytes, &errBody)
@@ -908,10 +929,16 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 			retrySec = 5
 		}
 		waitMs := int64(retrySec*1000) + 1500
-		gate.nextAllowedAt = time.Now().Add(time.Duration(waitMs) * time.Millisecond)
+		isGlobal := errBody.Global || strings.EqualFold(resp.Header.Get("X-RateLimit-Global"), "true")
+		if isGlobal {
+			gate.nextAllowedAt = time.Now().Add(time.Duration(waitMs) * time.Millisecond)
+		} else {
+			gate.channelNextAllowed[cleanCh] = time.Now().Add(time.Duration(waitMs) * time.Millisecond)
+		}
 		return SendResult{
 			OK:           false,
 			RateLimited:  true,
+			Global:       isGlobal,
 			RetryAfterMs: waitMs,
 			Error:        fmt.Sprintf("Rate limited — backing off %.1fs", retrySec),
 		}
@@ -1632,7 +1659,6 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 	} else {
 		msgIdx = camp.MessageCursor % len(msgs)
 	}
-	content := msgs[msgIdx]
 
 	var rateLimitWait time.Duration
 	pausedByProtection := false
@@ -1653,7 +1679,8 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 
 		channelID := strings.TrimSpace(strings.Split(rawCh, "(")[0])
 		channelID = strings.TrimPrefix(channelID, "*")
-		res := e.sendChannelMessage(ctx, acc.ID, token, channelID, content, camp.TypingSimulation)
+		chContent := msgs[(msgIdx+idx)%len(msgs)]
+		res := e.sendChannelMessage(ctx, acc.ID, token, channelID, chContent, camp.TypingSimulation)
 		ts := time.Now().UTC().Format(time.RFC3339Nano)
 
 		_ = e.store.Update(func(db *Database) {
@@ -1693,7 +1720,7 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 				if aPtr != nil {
 					aPtr.Status = "active"
 				}
-				preview := content
+				preview := chContent
 				if len(preview) > 48 {
 					preview = preview[:48] + "…"
 				}
@@ -1743,14 +1770,14 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 		if pausedByProtection {
 			break
 		}
-		if res.RateLimited {
+		if res.RateLimited && res.Global {
 			select {
 			case <-time.After(time.Duration(res.RetryAfterMs) * time.Millisecond):
 			case <-ctx.Done():
 				return
 			}
 		} else if idx < len(camp.TargetChannels)-1 {
-			stagger := time.Duration(1500+mrand.Intn(2000)) * time.Millisecond
+			stagger := time.Duration(2500+mrand.Intn(2500)) * time.Millisecond
 			select {
 			case <-time.After(stagger):
 			case <-ctx.Done():
