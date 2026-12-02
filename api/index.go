@@ -2382,18 +2382,99 @@ func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request, user 
 func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin *User) {
 	switch r.Method {
 	case http.MethodGet:
+		type adminCampaignSummary struct {
+			ID              string  `json:"id"`
+			Name            string  `json:"name"`
+			UserID          string  `json:"userId"`
+			UserEmail       string  `json:"userEmail"`
+			AccountUsername string  `json:"accountUsername"`
+			Status          string  `json:"status"`
+			SentCount       int     `json:"sentCount"`
+			FailedCount     int     `json:"failedCount"`
+			LastError       *string `json:"lastError,omitempty"`
+		}
 		var users []PublicUser
+		var campaigns []adminCampaignSummary
+		var recentLogs []ActivityLog
+		stats := map[string]int{
+			"totalUsers":        0,
+			"premiumUsers":      0,
+			"activeUsers":       0,
+			"revokedUsers":      0,
+			"totalAccounts":     0,
+			"activeCampaigns":   0,
+			"totalCampaigns":    0,
+			"totalMessagesSent": 0,
+			"openTickets":       0,
+		}
 		s.store.Read(func(db Database) {
+			emailByID := make(map[string]string, len(db.Users))
+			accNameByID := make(map[string]string, len(db.Accounts))
 			for _, u := range db.Users {
+				emailByID[u.ID] = u.Email
 				users = append(users, u.Public())
+				if u.Role != "admin" {
+					stats["totalUsers"]++
+					if u.Revoked {
+						stats["revokedUsers"]++
+					} else {
+						stats["activeUsers"]++
+					}
+					if strings.EqualFold(u.Plan, "PREMIUM") {
+						stats["premiumUsers"]++
+					}
+				}
+			}
+			for _, a := range db.Accounts {
+				accNameByID[a.ID] = a.Username
+				stats["totalAccounts"]++
+			}
+			for _, c := range db.Campaigns {
+				stats["totalCampaigns"]++
+				stats["totalMessagesSent"] += c.SentCount
+				if c.Status == "running" {
+					stats["activeCampaigns"]++
+				}
+				campaigns = append(campaigns, adminCampaignSummary{
+					ID:              c.ID,
+					Name:            c.Name,
+					UserID:          c.UserID,
+					UserEmail:       emailByID[c.UserID],
+					AccountUsername: accNameByID[c.AccountID],
+					Status:          c.Status,
+					SentCount:       c.SentCount,
+					FailedCount:     c.FailedCount,
+					LastError:       c.LastError,
+				})
+			}
+			for _, t := range db.Tickets {
+				if t.Status == "open" || t.Status == "replied" {
+					stats["openTickets"]++
+				}
+			}
+			limit := len(db.Logs)
+			if limit > 40 {
+				limit = 40
+			}
+			if limit > 0 {
+				recentLogs = append(recentLogs, db.Logs[:limit]...)
 			}
 		})
 		if users == nil {
 			users = []PublicUser{}
 		}
+		if campaigns == nil {
+			campaigns = []adminCampaignSummary{}
+		}
+		if recentLogs == nil {
+			recentLogs = []ActivityLog{}
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"users":   users,
-			"adminIp": ClientIP(r),
+			"users":      users,
+			"adminIp":    ClientIP(r),
+			"stats":      stats,
+			"campaigns":  campaigns,
+			"recentLogs": recentLogs,
 		})
 
 	case http.MethodPost:
@@ -3603,6 +3684,49 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request, user *User) 
 	writeJSON(w, http.StatusOK, map[string]any{"logs": logs})
 }
 
+func (s *Server) handleAdminCampaignByID(w http.ResponseWriter, r *http.Request, _ *User) {
+	if r.Method != http.MethodPatch {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	id := strings.TrimPrefix(r.URL.Path, "/api/admin/campaigns/")
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	if body.Status != "running" && body.Status != "paused" {
+		writeError(w, http.StatusBadRequest, "Status must be running or paused.")
+		return
+	}
+	var updated *Campaign
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	_ = s.store.Update(func(db *Database) {
+		for i := range db.Campaigns {
+			if db.Campaigns[i].ID == id {
+				db.Campaigns[i].Status = body.Status
+				if body.Status == "running" {
+					db.Campaigns[i].LastError = nil
+					db.Campaigns[i].NextRunAt = &nowStr
+				} else {
+					db.Campaigns[i].NextRunAt = nil
+				}
+				cCopy := db.Campaigns[i]
+				updated = &cCopy
+				break
+			}
+		}
+	})
+	if updated == nil {
+		writeError(w, http.StatusNotFound, "Campaign not found.")
+		return
+	}
+	s.engine.syncDMListeners(s.engine.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
+}
+
 func (s *Server) Router(serveStatic bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/discord", func(w http.ResponseWriter, r *http.Request) {
@@ -3617,6 +3741,7 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/auth/preferences", s.withAuth(s.handlePreferences))
 	mux.HandleFunc("/api/admin/users", s.withAdmin(s.handleAdminUsers))
 	mux.HandleFunc("/api/admin/users/", s.withAdmin(s.handleAdminUserByID))
+	mux.HandleFunc("/api/admin/campaigns/", s.withAdmin(s.handleAdminCampaignByID))
 	mux.HandleFunc("/api/admin/tickets", s.withAdmin(s.handleAdminTickets))
 	mux.HandleFunc("/api/admin/tickets/", s.withAdmin(s.handleAdminTicketByID))
 	mux.Handle("/api/tickets", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleCreateTicket)))

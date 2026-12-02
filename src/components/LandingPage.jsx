@@ -291,7 +291,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
               gap: 20,
               alignItems: 'center',
             }}
@@ -420,7 +420,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
               gap: 20,
               alignItems: 'center',
             }}
@@ -521,7 +521,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
       </main>
 
       <footer className="footer">
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 18, marginBottom: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 18, flexWrap: 'wrap', marginBottom: 8 }}>
           <button
             type="button"
             onClick={() => onNavigate('docs')}
@@ -535,6 +535,13 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
             style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
           >
             FAQ
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('tickets')}
+            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }}
+          >
+            Tickets
           </button>
           <button
             type="button"

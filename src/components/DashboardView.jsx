@@ -187,7 +187,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       }
     }
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
   }, []);
 
   function toggleTutorial(visible) {

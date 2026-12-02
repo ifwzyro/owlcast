@@ -221,6 +221,13 @@ export function App() {
                 >
                   Users &amp; Invites
                 </button>
+                <button
+                  type="button"
+                  className={`nav-pill ${adminTab === 'monitor' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('monitor')}
+                >
+                  Live Monitor
+                </button>
               </nav>
             </div>
             <div className="nav-right">
@@ -252,10 +259,19 @@ export function App() {
             >
               Users &amp; Invites
             </button>
+            <button
+              type="button"
+              className={`nav-pill ${adminTab === 'monitor' ? 'active' : ''}`}
+              onClick={() => setAdminTab('monitor')}
+            >
+              Live Monitor
+            </button>
           </div>
         </header>
         <main className="main-container" style={{ maxWidth: 1120 }}>
-          <AdminPanel activeTab={adminTab} onTabChange={setAdminTab} />
+          <ErrorBoundary>
+            <AdminPanel activeTab={adminTab} onTabChange={setAdminTab} />
+          </ErrorBoundary>
         </main>
       </div>
     );

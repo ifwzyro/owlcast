@@ -18,6 +18,12 @@ import {
   CheckCircle2,
   XCircle,
   Crown,
+  Activity,
+  Download,
+  Globe,
+  Play,
+  Pause,
+  Send,
 } from 'lucide-react';
 import { api } from '../api.js';
 
@@ -43,6 +49,9 @@ export function AdminPanel({ activeTab = 'tickets' }) {
   const [users, setUsers] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [adminIp, setAdminIp] = useState('');
+  const [adminStats, setAdminStats] = useState({});
+  const [adminCampaigns, setAdminCampaigns] = useState([]);
+  const [recentLogs, setRecentLogs] = useState([]);
 
   // Invite form
   const [email, setEmail] = useState('');
@@ -57,6 +66,11 @@ export function AdminPanel({ activeTab = 'tickets' }) {
   const [filter, setFilter] = useState('all');
   const [editingLimitId, setEditingLimitId] = useState(null);
   const [editingLimitVal, setEditingLimitVal] = useState('0');
+  const [editingIpId, setEditingIpId] = useState(null);
+  const [editingIpVal, setEditingIpVal] = useState('');
+
+  // Live Monitor state
+  const [monitorSearch, setMonitorSearch] = useState('');
 
   // Ticket workspace state
   const [ticketSearch, setTicketSearch] = useState('');
@@ -87,6 +101,9 @@ export function AdminPanel({ activeTab = 'tickets' }) {
       const tList = tRes.tickets || [];
       setUsers(uRes.users || []);
       setAdminIp(uRes.adminIp || '');
+      setAdminStats(uRes.stats || {});
+      setAdminCampaigns(uRes.campaigns || []);
+      setRecentLogs(uRes.recentLogs || []);
       setTickets(tList);
       setFocusedTicketId((cur) => {
         if (cur && tList.some((x) => x.id === cur)) return cur;
@@ -342,10 +359,63 @@ export function AdminPanel({ activeTab = 'tickets' }) {
     }
     const exp = formatExpiry(u.expiresAt);
     if (filter === 'active') return !u.revoked && exp !== 'Expired';
+    if (filter === 'premium') return u.plan === 'PREMIUM';
     if (filter === 'revoked') return u.revoked;
     if (filter === 'expired') return exp === 'Expired';
     return true;
   });
+
+  async function handleSetBoundIp(user, ipVal) {
+    setError('');
+    try {
+      await api.adminUpdateUser(user.id, { action: 'set_ip', boundIp: String(ipVal || '').trim() });
+      setEditingIpId(null);
+      loadAll();
+      showToast(ipVal.trim() ? `Bound ${user.email} to ${ipVal.trim()}` : `Cleared IP lock for ${user.email}`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleToggleAdminCampaign(camp) {
+    setError('');
+    const nextStatus = camp.status === 'running' ? 'paused' : 'running';
+    try {
+      await api.adminUpdateCampaign(camp.id, { status: nextStatus });
+      loadAll();
+      showToast(`${nextStatus === 'paused' ? 'Paused' : 'Started'} "${camp.name}"`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  function handleExportUsersCsv() {
+    const header = ['Email', 'Name', 'Plan', 'Status', 'ExpiresAt', 'DailyLimit', 'BoundIP'];
+    const rows = users.map((u) => {
+      const exp = formatExpiry(u.expiresAt);
+      const status = u.revoked ? 'Revoked' : exp === 'Expired' ? 'Expired' : 'Active';
+      return [
+        u.email,
+        u.name,
+        u.plan || 'INVITED',
+        status,
+        u.expiresAt || 'Lifetime',
+        u.dailyLimit > 0 ? String(u.dailyLimit) : 'Unlimited',
+        u.boundIp || '',
+      ]
+        .map((v) => `"${String(v).replace(/"/g, '""')}"`)
+        .join(',');
+    });
+    const csv = [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `owlcast-users-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Exported users CSV');
+  }
 
   const filteredTickets = tickets.filter((t) => {
     if (ticketFilter !== 'all' && t.status !== ticketFilter) return false;
@@ -425,18 +495,31 @@ export function AdminPanel({ activeTab = 'tickets' }) {
           </div>
           <div style={{ fontSize: 26, fontWeight: 700 }}>{activeUsersCount}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-            of {invitedUsers.length} invited
+            of {invitedUsers.length} invited · {adminStats.premiumUsers || 0} Premium
           </div>
         </div>
 
         <div className="card" style={{ padding: '16px 20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
             <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-              Verified Admin IP
+              Running Campaigns
+            </span>
+            <Activity size={15} color="#fbbf24" />
+          </div>
+          <div style={{ fontSize: 26, fontWeight: 700 }}>{adminStats.activeCampaigns || 0}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+            {adminStats.totalCampaigns || 0} total · {adminStats.totalMessagesSent || 0} sent
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: '16px 20px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+            <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+              Session IP
             </span>
             <Lock size={15} color="#818cf8" />
           </div>
-          <div className="mono" style={{ fontSize: 16, fontWeight: 700, marginTop: 6, color: '#93c5fd' }}>
+          <div className="mono" style={{ fontSize: 15, fontWeight: 700, marginTop: 6, color: '#93c5fd' }}>
             {adminIp || '—'}
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
@@ -1045,7 +1128,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                 </div>
 
                 <div className="segmented" style={{ width: 'auto' }}>
-                  {['all', 'active', 'revoked', 'expired'].map((f) => (
+                  {['all', 'active', 'premium', 'revoked', 'expired'].map((f) => (
                     <button
                       key={f}
                       type="button"
@@ -1057,6 +1140,15 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={handleExportUsersCsv}
+                  title="Export all users to CSV"
+                >
+                  <Download size={13} />
+                  CSV
+                </button>
               </div>
             </div>
 
@@ -1069,6 +1161,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                   const expiryText = formatExpiry(u.expiresAt);
                   const isExpired = expiryText === 'Expired';
                   const isEditingLimit = editingLimitId === u.id;
+                  const isEditingIp = editingIpId === u.id;
 
                   return (
                     <div key={u.id} className="campaign-item">
@@ -1150,6 +1243,22 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                             >
                               <SlidersHorizontal size={12} />
                               Limit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => {
+                                if (isEditingIp) {
+                                  setEditingIpId(null);
+                                } else {
+                                  setEditingIpId(u.id);
+                                  setEditingIpVal(u.boundIp || '');
+                                }
+                              }}
+                              title="Set or clear IP lock"
+                            >
+                              <Globe size={12} />
+                              IP
                             </button>
                             <button
                               type="button"
@@ -1239,11 +1348,226 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                           </button>
                         </div>
                       )}
+
+                      {isEditingIp && !isAdmin && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                            paddingTop: 8,
+                            borderTop: '1px solid var(--border-subtle)',
+                          }}
+                        >
+                          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                            Bound IP (blank = any IP):
+                          </span>
+                          <input
+                            type="text"
+                            className="input mono"
+                            placeholder="e.g. 203.0.113.5"
+                            style={{ width: 170, padding: '6px 10px' }}
+                            value={editingIpVal}
+                            onChange={(e) => setEditingIpVal(e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => handleSetBoundIp(u, editingIpVal)}
+                          >
+                            Save IP
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleSetBoundIp(u, '')}
+                          >
+                            Clear Lock
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setEditingIpId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })
               )}
             </div>
+          </section>
+        </>
+      )}
+
+      {activeTab === 'monitor' && (
+        <>
+          <section className="card anim-fade-up">
+            <div className="card-header" style={{ flexWrap: 'wrap' }}>
+              <div>
+                <h2 className="card-title">Live Campaigns Across All Users ({adminCampaigns.length})</h2>
+                <p className="card-subtitle">
+                  Inspect running campaigns, errors, and pause or resume any campaign in 1 click.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <div style={{ position: 'relative' }}>
+                  <Search
+                    size={14}
+                    color="#71717a"
+                    style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+                  />
+                  <input
+                    type="text"
+                    className="input"
+                    placeholder="Filter campaign, email, @user…"
+                    value={monitorSearch}
+                    onChange={(e) => setMonitorSearch(e.target.value)}
+                    style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7, width: 220 }}
+                  />
+                </div>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={loadAll}>
+                  <RefreshCw size={13} />
+                  Refresh
+                </button>
+              </div>
+            </div>
+
+            {(() => {
+              const q = monitorSearch.trim().toLowerCase();
+              const visibleCampaigns = adminCampaigns.filter((c) => {
+                if (!q) return true;
+                return (
+                  c.name.toLowerCase().includes(q) ||
+                  (c.userEmail || '').toLowerCase().includes(q) ||
+                  (c.accountUsername || '').toLowerCase().includes(q)
+                );
+              });
+              if (visibleCampaigns.length === 0) {
+                return <div className="empty-box">No campaigns match your filter.</div>;
+              }
+              return (
+                <div className="campaign-list">
+                  {visibleCampaigns.map((c) => {
+                    const isRunning = c.status === 'running';
+                    return (
+                      <div key={c.id} className="campaign-item">
+                        <div className="campaign-top">
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                            <strong>{c.name}</strong>
+                            <span
+                              className={`status-dot ${
+                                isRunning
+                                  ? 'status-active'
+                                  : c.status === 'paused'
+                                    ? 'status-paused'
+                                    : 'status-idle'
+                              }`}
+                            >
+                              {isRunning && <span className="live-dot" />}
+                              {c.status.toUpperCase()}
+                            </span>
+                            <span className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                              {c.userEmail || c.userId}
+                            </span>
+                            {c.accountUsername && (
+                              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                via @{c.accountUsername}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isRunning ? 'btn-secondary' : 'btn-primary'}`}
+                            onClick={() => handleToggleAdminCampaign(c)}
+                          >
+                            {isRunning ? <Pause size={13} /> : <Play size={13} />}
+                            {isRunning ? 'Pause' : 'Start'}
+                          </button>
+                        </div>
+
+                        <div className="campaign-stats">
+                          <div className="stat-chip">
+                            <Send size={12} color="#60a5fa" />
+                            <span>Sent: {c.sentCount || 0}</span>
+                          </div>
+                          {c.failedCount > 0 && (
+                            <div className="stat-chip" style={{ color: '#f87171' }}>
+                              <span>Failed: {c.failedCount}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {c.lastError && (
+                          <div
+                            style={{
+                              fontSize: 12,
+                              color: '#fbbf24',
+                              background: 'rgba(245, 158, 11, 0.08)',
+                              border: '1px solid rgba(245, 158, 11, 0.2)',
+                              padding: '6px 10px',
+                              borderRadius: 7,
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {c.lastError}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </section>
+
+          <section className="card anim-fade-up">
+            <div className="card-header">
+              <div>
+                <h2 className="card-title">Global Activity Logs ({recentLogs.length})</h2>
+                <p className="card-subtitle">Latest 40 message sends, rate limits, and errors across all users.</p>
+              </div>
+            </div>
+            {recentLogs.length === 0 ? (
+              <div className="empty-box">No activity logs recorded yet.</div>
+            ) : (
+              <div className="campaign-list">
+                {recentLogs.map((l) => (
+                  <div
+                    key={l.id}
+                    className="account-item"
+                    style={{ padding: '10px 12px' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+                      <span
+                        className={`status-dot ${
+                          l.status === 'sent'
+                            ? 'status-active'
+                            : l.status === 'rate_limited'
+                              ? 'status-paused'
+                              : 'status-error'
+                        }`}
+                      >
+                        {l.status}
+                      </span>
+                      <strong style={{ fontSize: 13 }}>{l.campaignName}</strong>
+                      <span className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        @{l.accountUsername} · #{l.channelId}
+                      </span>
+                      <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                        {l.detail}
+                      </span>
+                    </div>
+                    <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
+                      {new Date(l.timestamp).toLocaleTimeString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </>
       )}

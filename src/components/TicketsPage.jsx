@@ -1,21 +1,39 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Ticket, Plus, RefreshCw, Copy, Check, ArrowRight, Search } from 'lucide-react';
+import { Ticket, Plus, RefreshCw, Copy, Check, ArrowRight, Search, KeyRound } from 'lucide-react';
 import { api } from '../api.js';
 import { PublicHeader } from './PublicHeader.jsx';
 import { TicketModal } from './TicketModal.jsx';
 
+function safeGet(key) {
+  try {
+    return localStorage.getItem(key) || '';
+  } catch {
+    return '';
+  }
+}
+
+function safeSet(key, val) {
+  try {
+    localStorage.setItem(key, val);
+  } catch {
+    // ignore storage errors on restricted mobile browsers
+  }
+}
+
 export function TicketsPage({ onNavigate, isAuthenticated, userEmail = '' }) {
   const [email, setEmail] = useState(
-    () => userEmail || localStorage.getItem('owlcast_ticket_email') || ''
+    () => userEmail || safeGet('owlcast_ticket_email')
   );
   const [inputEmail, setInputEmail] = useState(
-    () => userEmail || localStorage.getItem('owlcast_ticket_email') || ''
+    () => userEmail || safeGet('owlcast_ticket_email')
   );
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [showNewModal, setShowNewModal] = useState(false);
   const [copiedId, setCopiedId] = useState('');
+  const [revealedCreds, setRevealedCreds] = useState({});
+  const [revealingId, setRevealingId] = useState('');
 
   const fetchTickets = useCallback(async (targetEmail) => {
     const clean = (targetEmail || '').trim().toLowerCase();
@@ -25,13 +43,29 @@ export function TicketsPage({ onNavigate, isAuthenticated, userEmail = '' }) {
     try {
       const res = await api.listTicketsByEmail(clean);
       setTickets(res.tickets || []);
-      localStorage.setItem('owlcast_ticket_email', clean);
+      safeSet('owlcast_ticket_email', clean);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
   }, []);
+
+  async function handleRevealCreds(ticket) {
+    if (revealingId) return;
+    setRevealingId(ticket.id);
+    setError('');
+    try {
+      const res = await api.lookupTicket(ticket.id, ticket.email);
+      if (res?.ticket) {
+        setRevealedCreds((prev) => ({ ...prev, [ticket.id]: res.ticket }));
+      }
+    } catch (err) {
+      setError(err.message || 'Unable to reveal credentials.');
+    } finally {
+      setRevealingId('');
+    }
+  }
 
   useEffect(() => {
     if (email) {
@@ -179,46 +213,75 @@ export function TicketsPage({ onNavigate, isAuthenticated, userEmail = '' }) {
                     {t.message}
                   </div>
 
-                  {t.status === 'approved' && t.grantedPassword && (
-                    <div
-                      style={{
-                        padding: '14px 16px',
-                        borderRadius: 10,
-                        background: 'rgba(34, 197, 94, 0.09)',
-                        border: '1px solid rgba(34, 197, 94, 0.35)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div style={{ fontSize: 13 }}>
-                        <div style={{ fontWeight: 700, color: '#4ade80', marginBottom: 4 }}>
-                          Access Approved — Your Login Credentials
+                  {t.status === 'approved' && (
+                    revealedCreds[t.id]?.grantedPassword ? (
+                      <div
+                        style={{
+                          padding: '14px 16px',
+                          borderRadius: 10,
+                          background: 'rgba(34, 197, 94, 0.09)',
+                          border: '1px solid rgba(34, 197, 94, 0.35)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ fontSize: 13 }}>
+                          <div style={{ fontWeight: 700, color: '#4ade80', marginBottom: 4 }}>
+                            Access Approved — Your Login Credentials
+                          </div>
+                          <div className="mono">Email: {t.email}</div>
+                          <div className="mono">Password: {revealedCreds[t.id].grantedPassword}</div>
                         </div>
-                        <div className="mono">Email: {t.email}</div>
-                        <div className="mono">Password: {t.grantedPassword}</div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => copyCreds(revealedCreds[t.id])}
+                          >
+                            {copiedId === t.id ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
+                            {copiedId === t.id ? 'Copied' : 'Copy'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => onNavigate('login')}
+                          >
+                            Go to Login
+                            <ArrowRight size={13} />
+                          </button>
+                        </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => copyCreds(t)}
-                        >
-                          {copiedId === t.id ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
-                          {copiedId === t.id ? 'Copied' : 'Copy'}
-                        </button>
+                    ) : t.adminReply?.includes('[Lookup with Ticket ID to reveal]') ? (
+                      <div
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 10,
+                          background: 'rgba(34, 197, 94, 0.08)',
+                          border: '1px solid rgba(34, 197, 94, 0.3)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: 13, color: '#86efac', fontWeight: 600 }}>
+                          Access approved! Reveal your generated login password or go to Login.
+                        </span>
                         <button
                           type="button"
                           className="btn btn-primary btn-sm"
-                          onClick={() => onNavigate('login')}
+                          disabled={revealingId === t.id}
+                          onClick={() => handleRevealCreds(t)}
                         >
-                          Go to Login
-                          <ArrowRight size={13} />
+                          <KeyRound size={13} />
+                          {revealingId === t.id ? 'Revealing…' : 'Reveal Credentials'}
                         </button>
                       </div>
-                    </div>
+                    ) : null
                   )}
 
                   {t.adminReply ? (
@@ -256,7 +319,7 @@ export function TicketsPage({ onNavigate, isAuthenticated, userEmail = '' }) {
           defaultEmail={email}
           onClose={() => {
             setShowNewModal(false);
-            const saved = localStorage.getItem('owlcast_ticket_email');
+            const saved = safeGet('owlcast_ticket_email');
             if (saved) {
               setInputEmail(saved);
               setEmail(saved);

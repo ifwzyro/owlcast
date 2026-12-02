@@ -78,6 +78,8 @@ export const api = {
   adminUpdateUser: (id, payload) =>
     request(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   adminDeleteUser: (id) => request(`/api/admin/users/${id}`, { method: 'DELETE' }),
+  adminUpdateCampaign: (id, payload) =>
+    request(`/api/admin/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   createTicket: (payload) =>
     request('/api/tickets', { method: 'POST', body: JSON.stringify(payload) }),
   lookupTicket: (id, email) =>
