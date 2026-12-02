@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { X, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, ChevronDown, ChevronUp, KeyRound } from 'lucide-react';
 import { api } from '../api.js';
 
-export function AddAccountModal({ onClose, onAdded }) {
+export function AddAccountModal({ onClose, onAdded, onNavigate }) {
   const [token, setToken] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -49,6 +49,31 @@ export function AddAccountModal({ onClose, onAdded }) {
               rows={4}
               required
             />
+            {onNavigate && (
+              <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                <KeyRound size={13} color="#60a5fa" />
+                <span>Don&apos;t got your token?</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onNavigate('token');
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: '#60a5fa',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    textDecoration: 'underline',
+                    fontSize: 12.5,
+                  }}
+                >
+                  Click here to get your token
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="accordion">

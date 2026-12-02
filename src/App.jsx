@@ -9,6 +9,7 @@ import { ChangelogPage } from './components/ChangelogPage.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
 import { AdminPanel } from './components/AdminPanel.jsx';
+import { TokenGuidePage } from './components/TokenGuidePage.jsx';
 import { OwlWizardLogo } from './components/WizardIcons.jsx';
 
 const PATH_TO_PAGE = {
@@ -19,6 +20,7 @@ const PATH_TO_PAGE = {
   '/changelog': 'changelog',
   '/login': 'login',
   '/dashboard': 'dashboard',
+  '/token': 'token',
   '/banana': 'banana',
 };
 
@@ -30,6 +32,7 @@ const PAGE_TO_PATH = {
   changelog: '/changelog',
   login: '/login',
   dashboard: '/dashboard',
+  token: '/token',
   banana: '/banana',
 };
 
@@ -128,6 +131,15 @@ export function App() {
       })
       .finally(() => setChecking(false));
   }, [navigate]);
+
+  useEffect(() => {
+    if (!checking && !user && page === 'token') {
+      if (window.location.pathname !== '/') {
+        window.history.replaceState({}, '', '/');
+      }
+      setPage('landing');
+    }
+  }, [checking, user, page]);
 
   if (checking) {
     return (
@@ -258,6 +270,17 @@ export function App() {
           navigate('dashboard');
         }}
       />
+    );
+  }
+
+  if (page === 'token') {
+    if (!user) {
+      return <LandingPage onNavigate={navigate} isAuthenticated={false} />;
+    }
+    return (
+      <ErrorBoundary>
+        <TokenGuidePage onNavigate={navigate} />
+      </ErrorBoundary>
     );
   }
 

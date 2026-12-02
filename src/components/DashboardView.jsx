@@ -1243,6 +1243,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       {showAddAccount && (
         <AddAccountModal
           onClose={() => setShowAddAccount(false)}
+          onNavigate={onNavigate}
           onAdded={() => {
             loadAll();
             showToast('Discord account connected');
