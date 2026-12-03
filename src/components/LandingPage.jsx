@@ -121,14 +121,16 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
               <ArrowRight size={16} />
             </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ padding: '12px 22px', fontSize: 14.5 }}
-              onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
-            >
-              {isAuthenticated ? 'Open Dashboard' : 'Login'}
-            </button>
+            {isAuthenticated && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ padding: '12px 22px', fontSize: 14.5 }}
+                onClick={() => onNavigate('dashboard')}
+              >
+                Open Dashboard
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary"

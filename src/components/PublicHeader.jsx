@@ -74,9 +74,9 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
               }}
             >
               <WandIcon size={14} />
-              {isAuthenticated ? 'Ask Access' : 'Login to Ask Access'}
+              {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
             </button>
-            {isAuthenticated && user ? (
+            {isAuthenticated && user && (
               <button
                 type="button"
                 className="user-pill"
@@ -88,13 +88,14 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
                 )}
                 <span>{user.name}</span>
               </button>
-            ) : (
+            )}
+            {isAuthenticated && !user && (
               <button
                 type="button"
                 className="btn btn-secondary btn-sm"
-                onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
+                onClick={() => onNavigate('dashboard')}
               >
-                {isAuthenticated ? 'Dashboard' : 'Login'}
+                Dashboard
               </button>
             )}
           </div>

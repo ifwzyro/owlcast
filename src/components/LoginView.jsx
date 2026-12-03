@@ -93,7 +93,7 @@ export function LoginView({ onSuccess, onNavigate }) {
           Sign In with Discord
         </h1>
         <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: '0 0 20px', lineHeight: 1.5 }}>
-          Connect your Discord profile first. New users can request access right after signing in.
+          Connect your Discord profile first.
         </p>
 
         {error && <div className="error-banner">{error}</div>}
@@ -135,7 +135,7 @@ export function LoginView({ onSuccess, onNavigate }) {
               gap: 5,
             }}
           >
-            <span>Admin / Legacy Password Sign-In</span>
+            <span>Legacy Password Sign-In</span>
             <ChevronDown
               size={13}
               style={{
@@ -202,7 +202,7 @@ export function LoginView({ onSuccess, onNavigate }) {
           }}
         >
           <ShieldCheck size={14} color="#4ade80" />
-          <span>Existing invited users &amp; Discord accounts remain preserved.</span>
+          <span>Invited Users &amp; Can Sign In with Legacy Password.</span>
         </div>
       </div>
     </div>

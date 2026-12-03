@@ -2660,15 +2660,15 @@ func getDiscordOAuthConfig(r *http.Request) (clientID, clientSecret, redirectURI
 	}
 	redirectURI = strings.TrimSpace(os.Getenv("DISCORD_REDIRECT_URI"))
 	if redirectURI == "" {
-		scheme := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
-		if scheme == "" {
-			if strings.HasPrefix(r.Host, "localhost") || strings.HasPrefix(r.Host, "127.0.0.1") {
-				scheme = "http"
-			} else {
-				scheme = "https"
+		if strings.HasPrefix(r.Host, "localhost") || strings.HasPrefix(r.Host, "127.0.0.1") {
+			redirectURI = fmt.Sprintf("http://%s/api/auth/discord/callback", r.Host)
+		} else {
+			pub := strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_URL")), "/")
+			if pub == "" {
+				pub = "https://owlcast.bond"
 			}
+			redirectURI = pub + "/api/auth/discord/callback"
 		}
-		redirectURI = fmt.Sprintf("%s://%s/api/auth/discord/callback", scheme, r.Host)
 	}
 	return clientID, clientSecret, redirectURI
 }
@@ -2690,7 +2690,6 @@ func (s *Server) handleDiscordOAuthStart(w http.ResponseWriter, r *http.Request)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("scope", "identify email")
 	q.Set("state", state)
-	q.Set("prompt", "none")
 	http.Redirect(w, r, "https://discord.com/oauth2/authorize?"+q.Encode(), http.StatusFound)
 }
 
