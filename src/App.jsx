@@ -6,6 +6,7 @@ import { DocsPage } from './components/DocsPage.jsx';
 import { FaqPage } from './components/FaqPage.jsx';
 import { TicketsPage } from './components/TicketsPage.jsx';
 import { ChangelogPage } from './components/ChangelogPage.jsx';
+import { LegalPage } from './components/LegalPage.jsx';
 import { LoginView } from './components/LoginView.jsx';
 import { DashboardView } from './components/DashboardView.jsx';
 import { AdminPanel } from './components/AdminPanel.jsx';
@@ -21,6 +22,8 @@ const PATH_TO_PAGE = {
   '/faq': 'faq',
   '/tickets': 'tickets',
   '/changelog': 'changelog',
+  '/privacy': 'privacy',
+  '/terms': 'terms',
   '/login': 'login',
   '/dashboard': 'dashboard',
   '/token': 'token',
@@ -33,6 +36,8 @@ const PAGE_TO_PATH = {
   faq: '/faq',
   tickets: '/tickets',
   changelog: '/changelog',
+  privacy: '/privacy',
+  terms: '/terms',
   login: '/login',
   dashboard: '/dashboard',
   token: '/token',
@@ -174,6 +179,17 @@ export function App() {
 
   if (page === 'changelog') {
     return <ChangelogPage onNavigate={navigate} isAuthenticated={Boolean(user)} />;
+  }
+
+  if (page === 'privacy' || page === 'terms') {
+    return (
+      <LegalPage
+        type={page}
+        onNavigate={navigate}
+        isAuthenticated={Boolean(user)}
+        user={user}
+      />
+    );
   }
 
   if (page === 'tickets') {

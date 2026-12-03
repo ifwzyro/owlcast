@@ -947,43 +947,33 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
       </main>
 
       <footer className="footer">
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 24, flexWrap: 'wrap', marginBottom: 12 }}>
-          <button
-            type="button"
-            onClick={() => onNavigate('docs')}
-            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 13 }}
-          >
-            Docs
+        <nav aria-label="Footer navigation" style={{ display: 'flex', justifyContent: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
+          <button type="button" className="footer-link" onClick={() => onNavigate('docs')}>
+            Documentation
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('faq')}
-            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 13 }}
-          >
+          <button type="button" className="footer-link" onClick={() => onNavigate('faq')}>
             FAQ
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('tickets')}
-            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 13 }}
-          >
-            Tickets
+          <button type="button" className="footer-link" onClick={() => onNavigate('tickets')}>
+            Support
           </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('changelog')}
-            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 13 }}
-          >
+          <button type="button" className="footer-link" onClick={() => onNavigate('changelog')}>
             Changelog
           </button>
+          <button type="button" className="footer-link" onClick={() => onNavigate('privacy')}>
+            Privacy Policy
+          </button>
+          <button type="button" className="footer-link" onClick={() => onNavigate('terms')}>
+            Terms of Service
+          </button>
           <button
             type="button"
+            className="footer-link"
             onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
-            style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 13 }}
           >
-            {isAuthenticated ? 'Dashboard' : 'Sign In'}
+            {isAuthenticated ? 'Dashboard' : 'Login with Discord'}
           </button>
-        </div>
+        </nav>
         <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
           © {new Date().getFullYear()} Owlcast. All rights reserved.
         </div>
