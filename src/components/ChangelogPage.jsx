@@ -1,23 +1,58 @@
-import React from 'react';
-import { ShieldCheck, Sparkles, Zap, Ticket, Lock, Mail, Crown, MessageCircle } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  ShieldCheck,
+  Sparkles,
+  Zap,
+  Ticket,
+  Lock,
+  Mail,
+  Crown,
+  ChevronLeft,
+  ChevronRight,
+  Smartphone,
+} from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
 
 const RELEASES = [
   {
+    version: 'v2.0',
+    tag: 'Accounts & Auth',
+    icon: ShieldCheck,
+    color: '#60a5fa',
+    title: 'Discord OAuth2 Sign-In & Account Limits',
+    summary: 'Streamlined sign-in with Discord and clearer plan account limits.',
+    items: [
+      'Added Discord OAuth2 sign-in with your Discord profile avatar in the navbar.',
+      'Added account limit enforcement (up to 2 accounts on Standard, 10 on Premium).',
+      'Added login-first Ask Access flow for new users.',
+    ],
+  },
+  {
+    version: 'v1.9',
+    tag: 'UI & Safety',
+    icon: Smartphone,
+    color: '#38bdf8',
+    title: 'Mobile Dashboard, Preview & Rate-Limit Hardening',
+    summary: 'Cleaner mobile cards, live Discord message preview, and smarter pacing.',
+    items: [
+      'Added 2-step Discord chat preview (#242429) with Spintax support before creating campaigns.',
+      'Replaced long channel IDs and message previews with compact # and View Msg popups.',
+      'Improved rate-limit protection with auto-learned channel slowmode and isolated pacing.',
+      'Added 6-step spotlight onboarding, Circuit Board loader, and /token extension guide.',
+    ],
+  },
+  {
     version: 'v1.8',
     tag: 'Fixes & UI',
     icon: ShieldCheck,
-    color: '#38bdf8',
-    title: 'Webhook Persistence, Admin Ticket Workspace & UI Polish',
-    summary:
-      'Fixed campaign DM webhook persistence across restarts, upgraded the admin ticket console, and polished dashboard ergonomics.',
+    color: '#4ade80',
+    title: 'Reliability & Dashboard Polish',
+    summary: 'Improved webhook reliability, confirmation prompts, and cleaner dashboard controls.',
     items: [
-      'Flushed campaign and auto-responder saves immediately to storage and synced DM Gateway listeners on startup so webhook URLs survive restarts.',
-      'Added support for canary.discord.com and ptb.discord.com webhook URLs.',
-      'Rebuilt the /banana Admin Tickets tab into a split-pane workspace with search, filters, multi-ticket selection, bulk close/delete, and quick reply templates.',
-      'Upgrading or granting access to an existing user via tickets now preserves their current password instead of issuing a new one.',
-      'Moved Owlcast Campaigns above a smooth collapsible DM Auto-Responder dropdown and replaced all unicode emojis with crisp Lucide icons.',
+      'Improved DM webhook persistence across restarts.',
+      'Added Pause All / Start All toggle button beside Create Campaign.',
+      'Added custom dark confirmation modals and non-jumping floating toast notifications.',
     ],
   },
   {
@@ -26,13 +61,11 @@ const RELEASES = [
     icon: Crown,
     color: '#fbbf24',
     title: 'Discord DM Auto-Responder ($4.99 / 2 Weeks)',
-    summary:
-      'Launched a standalone Premium DM Auto-Responder with natural delays, per-user cooldowns, and live landing page previews.',
+    summary: 'Standalone 1-on-1 DM auto-replies with human delays and per-user cooldowns.',
     items: [
-      'Added per-account DM Auto-Responder for Premium users that replies only to incoming Direct Messages (never server pings).',
-      'Added configurable custom auto-reply message, per-user cooldown (minimum 5 minutes), and natural typing delay.',
-      'Added Premium badge on the dashboard, live animated DM preview on the landing page, and 1-click upgrade ticket flow.',
-      'Lowered minimum campaign interval to 10 seconds with an explicit account-risk warning when choosing under 30 seconds.',
+      'Added per-account DM Auto-Responder for Premium users (replies to 1-on-1 DMs only).',
+      'Added custom auto-reply message and configurable per-user cooldown.',
+      'Added Premium badge and live animated preview on the landing page.',
     ],
   },
   {
@@ -40,14 +73,12 @@ const RELEASES = [
     tag: 'Security',
     icon: ShieldCheck,
     color: '#4ade80',
-    title: 'Discord Account Safety & Session Hardening',
-    summary:
-      'Hardened Discord REST and Gateway requests so continuous campaigns and DM Logging stay safe.',
+    title: 'Account Safety & Session Hardening',
+    summary: 'Hardened Discord requests so continuous campaigns stay safe.',
     items: [
-      'Added full browser-matched headers and unique snowflake nonces on every message.',
-      'Enforced a 30-second minimum safe interval floor and realistic 1.2s–2.8s typing simulation.',
-      'Added a 3-consecutive-error circuit breaker that auto-pauses failing campaigns.',
-      'Upgraded DM Gateway Identify payloads with fatal close-code stops and exponential backoff.',
+      'Added realistic typing simulation and unique message nonces.',
+      'Added automatic 3-error circuit breaker that pauses failing campaigns.',
+      'Added safe interval guidance for continuous sending.',
     ],
   },
   {
@@ -55,13 +86,11 @@ const RELEASES = [
     tag: 'Tickets',
     icon: Ticket,
     color: '#60a5fa',
-    title: 'Dedicated /tickets Portal & Instant Credentials',
-    summary:
-      'Replaced external Discord DM requests with an on-site Ask Access & Support ticket system.',
+    title: 'Dedicated /tickets Portal',
+    summary: 'On-site Ask Access & Support ticket system with live updates.',
     items: [
-      'Added /tickets page to view all your tickets by email with automatic live refresh.',
-      'Approved access tickets now display your generated email and password right in the ticket with 1-click Copy and Go to Login.',
-      'Added an Admin Tickets tab in the vault with inline replies and 1-click Approve & Grant Access.',
+      'Added /tickets page to track all your requests in one place.',
+      'Added 1-click credential reveal and copy on approved access tickets.',
     ],
   },
   {
@@ -70,25 +99,22 @@ const RELEASES = [
     icon: Mail,
     color: '#a5b4fc',
     title: 'Real-Time DM & Ping Logging',
-    summary:
-      'Optional Discord webhook logging for incoming Direct Messages and direct server pings.',
+    summary: 'Optional Discord webhook forwarding for incoming DMs and direct pings.',
     items: [
-      'Added optional DM Logging Webhook URL field when creating or editing campaigns.',
-      'Forwards incoming DMs (New DM) and direct @user pings (You Were Pinged) with Jump links.',
-      'Automatically ignores @everyone and @here pings and includes a step-by-step Webhook guide popup.',
+      'Added DM Logging Webhook field in campaign setup.',
+      'Forwards DMs and direct @user pings with Jump links (ignores @everyone / @here).',
     ],
   },
   {
     version: 'v1.3',
-    tag: 'Admin & Limits',
+    tag: 'Limits',
     icon: Lock,
     color: '#fbbf24',
-    title: 'Invite Durations & Per-User Daily Limits',
-    summary:
-      'Removed the fixed 500 daily cap in favor of Unlimited (∞) sending by default and granular admin controls.',
+    title: 'Flexible Access Plans & Daily Limits',
+    summary: 'Added time-limited passes and live daily sending counters.',
     items: [
-      'Added time-limited invite durations (1d, 7d, 30d, Custom, or Lifetime) with automatic expiry revocation.',
-      'Added per-user daily message limits configurable by the admin, with live remaining/unlimited indicators on the dashboard.',
+      'Added invite duration tracking and live daily message progress bars.',
+      'Added midnight reset countdown on the dashboard.',
     ],
   },
   {
@@ -96,13 +122,11 @@ const RELEASES = [
     tag: 'Performance',
     icon: Zap,
     color: '#38bdf8',
-    title: 'Sub-10ms Dashboard & Full Campaign Controls',
-    summary:
-      'Eliminated database roundtrip lag and wired every action on the dashboard.',
+    title: 'Fast Dashboard & Campaign Controls',
+    summary: 'Smooth real-time updates and full campaign actions.',
     items: [
-      'Added in-memory read caching with background Neon PostgreSQL sync and Gzip compression.',
-      'Consolidated polling into a single /api/dashboard endpoint with optimistic UI button states.',
-      'Added Edit Campaign, Run Now (test send), Re-verify Account, Clear Logs, and an interactive 3-step onboarding tutorial.',
+      'Added Edit Campaign, Run Now test sends, and Re-verify Account.',
+      'Added live Activity Logs tab with clear-logs support.',
     ],
   },
   {
@@ -110,88 +134,174 @@ const RELEASES = [
     tag: 'Launch',
     icon: Sparkles,
     color: '#818cf8',
-    title: 'Owlcast Core, Encryption & Multi-Language UI',
-    summary:
-      'Initial Owlcast release built on a Go backend with invite-only security.',
+    title: 'Owlcast Core & Encrypted Vault',
+    summary: 'Initial Owlcast release with encrypted token storage.',
     items: [
-      'Encrypted Discord tokens at rest with AES-256-GCM and signed IP-bound sessions with HMAC-SHA256.',
-      'Added DDoS per-IP rate limiting, strict CSP headers, and Cloudflare Turnstile support.',
-      'Launched 8-language dashboard support, mobile navigation, Docs, and FAQ pages.',
+      'Encrypted Discord tokens at rest with AES-256-GCM.',
+      'Launched multi-language dashboard, Docs, and FAQ pages.',
     ],
   },
 ];
 
 export function ChangelogPage({ onNavigate, isAuthenticated }) {
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  function prevSlide() {
+    setActiveIdx((i) => (i > 0 ? i - 1 : RELEASES.length - 1));
+  }
+
+  function nextSlide() {
+    setActiveIdx((i) => (i < RELEASES.length - 1 ? i + 1 : 0));
+  }
+
   return (
     <div className="app-shell">
       <PublicHeader page="changelog" onNavigate={onNavigate} isAuthenticated={isAuthenticated} />
 
       <main className="main-container" style={{ maxWidth: 880 }}>
         <section className="card card-highlight anim-fade-up">
-          <div className="pill-tag">
-            <WandIcon size={13} />
-            Release Notes
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <div>
+              <div className="pill-tag">
+                <WandIcon size={13} />
+                Release Notes
+              </div>
+              <h1 className="card-title" style={{ fontSize: 26, marginBottom: 6 }}>
+                Owlcast Changelog
+              </h1>
+              <p className="card-subtitle">
+                Slide through recent improvements, safety upgrades, and new features.
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={prevSlide}
+                aria-label="Previous release"
+              >
+                <ChevronLeft size={15} />
+                Prev
+              </button>
+              <span className="stat-chip mono" style={{ fontSize: 12 }}>
+                {activeIdx + 1} / {RELEASES.length}
+              </span>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={nextSlide}
+                aria-label="Next release"
+              >
+                Next
+                <ChevronRight size={15} />
+              </button>
+            </div>
           </div>
-          <h1 className="card-title" style={{ fontSize: 26, marginBottom: 6 }}>
-            Owlcast Changelog
-          </h1>
-          <p className="card-subtitle">
-            Security upgrades, performance improvements, and new features shipped to Owlcast.
-          </p>
+
+          {/* Clickable Version Selector Pills */}
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 14 }}>
+            {RELEASES.map((rel, idx) => (
+              <button
+                key={rel.version}
+                type="button"
+                onClick={() => setActiveIdx(idx)}
+                className={`nav-pill ${activeIdx === idx ? 'active' : ''}`}
+                style={{ padding: '5px 11px', fontSize: 12 }}
+              >
+                {rel.version}
+              </button>
+            ))}
+          </div>
         </section>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {RELEASES.map((rel) => {
-            const Icon = rel.icon;
-            return (
-              <section key={rel.version} className="card anim-fade-up">
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                    marginBottom: 10,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Icon size={18} color={rel.color} />
-                    <h2 className="card-title" style={{ fontSize: 18 }}>
+        {/* Sliding Release Cards Track */}
+        <section style={{ overflow: 'hidden', borderRadius: 14 }}>
+          <div
+            style={{
+              display: 'flex',
+              transform: `translateX(-${activeIdx * 100}%)`,
+              transition: 'transform 0.38s cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+          >
+            {RELEASES.map((rel) => {
+              const Icon = rel.icon;
+              return (
+                <div key={rel.version} style={{ minWidth: '100%', flexShrink: 0 }}>
+                  <div className="card" style={{ margin: 0 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: 10,
+                        marginBottom: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <span
+                          className="stat-chip mono"
+                          style={{ fontWeight: 700, color: rel.color, borderColor: `${rel.color}55` }}
+                        >
+                          {rel.version}
+                        </span>
+                        <span className="pill-tag" style={{ marginBottom: 0 }}>
+                          <Icon size={12} color={rel.color} />
+                          {rel.tag}
+                        </span>
+                      </div>
+                    </div>
+
+                    <h2 className="card-title" style={{ fontSize: 19, marginBottom: 4 }}>
                       {rel.title}
                     </h2>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <span className="pill-tag" style={{ marginBottom: 0 }}>
-                      {rel.tag}
-                    </span>
-                    <span className="stat-chip mono" style={{ fontSize: 12 }}>
-                      {rel.version}
-                    </span>
+                    <p className="card-subtitle" style={{ marginBottom: 14 }}>
+                      {rel.summary}
+                    </p>
+
+                    <ul
+                      style={{
+                        margin: 0,
+                        padding: 0,
+                        listStyle: 'none',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 9,
+                      }}
+                    >
+                      {rel.items.map((item, idx) => (
+                        <li
+                          key={idx}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'flex-start',
+                            gap: 10,
+                            fontSize: 13.5,
+                            color: 'var(--text-secondary)',
+                            lineHeight: 1.5,
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              background: '#3b82f6',
+                              flexShrink: 0,
+                              marginTop: 7,
+                            }}
+                          />
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
-
-                <p className="card-subtitle" style={{ marginBottom: 12 }}>
-                  {rel.summary}
-                </p>
-
-                <ul
-                  style={{
-                    margin: 0,
-                    paddingLeft: 18,
-                    color: 'var(--text-secondary)',
-                    fontSize: 13.5,
-                    lineHeight: 1.75,
-                  }}
-                >
-                  {rel.items.map((item, i) => (
-                    <li key={i}>{item}</li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       </main>
 
       <footer className="footer">© {new Date().getFullYear()} Owlcast. All rights reserved.</footer>

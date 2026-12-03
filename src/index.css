@@ -1,18 +1,19 @@
 :root {
-  --bg-page: #0a0a0c;
-  --bg-card: #111114;
-  --bg-card-hover: #151519;
-  --bg-input: #141418;
-  --bg-modal: #141417;
-  --border-subtle: #222227;
-  --border-focus: #3b82f6;
-  --text-primary: #f4f4f5;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --accent-blue: #3b82f6;
-  --accent-blue-hover: #2563eb;
-  --accent-green: #22c55e;
-  --accent-amber: #f59e0b;
+  --bg-page: #080A0F;
+  --bg-card: #10131B;
+  --bg-card-hover: #171B26;
+  --bg-elevated: #171B26;
+  --bg-input: #171B26;
+  --bg-modal: #10131B;
+  --border-subtle: #252B39;
+  --border-focus: #4C83F5;
+  --text-primary: #F5F7FC;
+  --text-secondary: #A0A8B8;
+  --text-muted: #7C8598;
+  --accent-blue: #4C83F5;
+  --accent-blue-hover: #6796FF;
+  --accent-green: #36C98F;
+  --accent-amber: #D8AC55;
   --accent-red: #ef4444;
 }
 
@@ -69,8 +70,9 @@ select {
   min-height: 60px;
   height: auto;
   border-bottom: 1px solid var(--border-subtle);
-  background: rgba(10, 10, 12, 0.92);
-  backdrop-filter: blur(12px);
+  background: rgba(8, 10, 15, 0.85);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   position: sticky;
   top: 0;
   z-index: 40;
@@ -246,13 +248,14 @@ select {
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
-  border-radius: 12px;
-  padding: 22px 24px;
+  border-radius: 14px;
+  padding: 24px 26px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .card-highlight {
-  border-color: rgba(59, 130, 246, 0.35);
-  background: linear-gradient(180deg, rgba(59, 130, 246, 0.06) 0%, rgba(17, 17, 20, 1) 100%);
+  border-color: rgba(76, 131, 245, 0.35);
+  background: linear-gradient(180deg, rgba(76, 131, 245, 0.06) 0%, #10131B 100%);
 }
 
 .card-header {
@@ -909,17 +912,42 @@ input:checked + .slider:before {
 
 .footer {
   border-top: 1px solid var(--border-subtle);
-  padding: 20px;
+  padding: 32px 20px;
   text-align: center;
   color: var(--text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* Landing page smooth animations & layout */
+.landing-main {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 28px 20px 84px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 88px;
+}
+
+@media (max-width: 768px) {
+  .landing-main {
+    gap: 56px;
+    padding: 20px 16px 60px;
+  }
+}
+
+@media (max-width: 640px) {
+  .landing-main {
+    gap: 44px;
+    padding: 16px 12px 48px;
+  }
+}
+
 @keyframes fadeUp {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translateY(14px);
   }
   to {
     opacity: 1;
@@ -932,71 +960,96 @@ input:checked + .slider:before {
     transform: translateY(0px);
   }
   50% {
-    transform: translateY(-6px);
+    transform: translateY(-5px);
   }
 }
 
 .anim-fade-up {
-  animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .anim-delay-1 {
-  animation-delay: 0.1s;
+  animation-delay: 0.08s;
 }
 
 .anim-delay-2 {
-  animation-delay: 0.2s;
+  animation-delay: 0.16s;
 }
 
 .anim-float {
-  animation: floatSlow 5s ease-in-out infinite;
+  animation: floatSlow 5.5s ease-in-out infinite;
 }
 
 .landing-hero {
   position: relative;
-  padding: 56px 20px 32px;
+  padding: 48px 8px 8px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 18px;
+  gap: 20px;
 }
 
 .landing-glow {
   position: absolute;
-  top: -40px;
+  top: -36px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(760px, 95vw);
-  height: 320px;
-  background: radial-gradient(ellipse at center, rgba(79, 70, 229, 0.22) 0%, rgba(59, 130, 246, 0.08) 45%, transparent 72%);
+  width: min(860px, 95vw);
+  height: 360px;
+  background: radial-gradient(ellipse at center, rgba(76, 131, 245, 0.18) 0%, rgba(76, 131, 245, 0.06) 46%, transparent 72%);
   pointer-events: none;
   z-index: 0;
 }
 
 .preview-window {
-  width: 100%;
-  max-width: 900px;
-  margin-top: 22px;
-  background: rgba(17, 17, 22, 0.9);
-  border: 1px solid #262632;
+  width: 95%;
+  max-width: 1060px;
+  margin-top: 26px;
+  background: #10131B;
+  border: 1px solid #252B39;
   border-radius: 16px;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 32px 84px rgba(0, 0, 0, 0.72), 0 0 64px rgba(76, 131, 245, 0.12);
   overflow: hidden;
   text-align: left;
   position: relative;
   z-index: 1;
 }
 
+@media (max-width: 640px) {
+  .preview-window {
+    width: 100%;
+    margin-top: 16px;
+    border-radius: 14px;
+  }
+  .landing-hero {
+    padding: 24px 0 4px;
+    gap: 16px;
+  }
+}
+
 .preview-topbar {
-  padding: 11px 16px;
-  background: #131318;
-  border-bottom: 1px solid #22222b;
+  padding: 12px 18px;
+  background: #171B26;
+  border-bottom: 1px solid #252B39;
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-fade-up,
+  .anim-float,
+  .live-dot,
+  .tour-spotlight-box,
+  .tour-arrow-top,
+  .tour-arrow-bottom,
+  .bulk-toggle-dot {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 .preview-dots {
