@@ -66,7 +66,8 @@ select {
 }
 
 .navbar {
-  height: 60px;
+  min-height: 60px;
+  height: auto;
   border-bottom: 1px solid var(--border-subtle);
   background: rgba(10, 10, 12, 0.92);
   backdrop-filter: blur(12px);
@@ -77,7 +78,7 @@ select {
 
 .navbar-inner {
   max-width: 1120px;
-  height: 100%;
+  min-height: 60px;
   margin: 0 auto;
   padding: 0 20px;
   display: flex;
@@ -1039,15 +1040,18 @@ input:checked + .slider:before {
 }
 
 @media (max-width: 640px) {
+  .hide-mobile {
+    display: none !important;
+  }
   .navbar-inner {
     height: auto;
-    min-height: 54px;
+    min-height: 52px;
     padding: 8px 12px;
     gap: 8px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
   }
   .nav-right {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 6px;
   }
   .plan-badge {
@@ -1061,13 +1065,26 @@ input:checked + .slider:before {
   }
   .mobile-nav {
     display: flex;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
+    padding: 6px 10px 8px;
+    gap: 6px;
+    justify-content: space-between;
+  }
+  .mobile-nav .nav-pill {
+    flex: 1;
+    text-align: center;
+    padding: 6px 8px;
+    font-size: 12px;
     white-space: nowrap;
   }
-  .mobile-nav::-webkit-scrollbar {
-    display: none;
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+  .kpi-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+  .kpi-grid .card {
+    padding: 13px 14px !important;
   }
   .main-container {
     padding: 14px 10px 44px;
@@ -1077,14 +1094,28 @@ input:checked + .slider:before {
     padding: 14px 12px;
   }
   .card-header {
-    flex-direction: column;
-    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
     gap: 10px;
   }
   .account-item {
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
+    overflow: hidden;
+  }
+  .account-meta {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .account-sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
   }
   .campaign-item {
     padding: 12px;
@@ -1105,6 +1136,10 @@ input:checked + .slider:before {
   .btn-sm {
     padding: 6px 9px;
     font-size: 12px;
+  }
+  .footer {
+    padding: 16px 12px;
+    font-size: 11.5px;
   }
 }
 

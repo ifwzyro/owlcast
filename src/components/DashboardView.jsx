@@ -403,10 +403,13 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     onLogout();
   }
 
+  const isAdmin = user.role === 'admin' || user.email === 'altzyroop@gmail.com';
   const isPremium =
-    user.role === 'admin' ||
+    isAdmin ||
     String(user.plan || '').toUpperCase() === 'PREMIUM' ||
     String(user.plan || '').toUpperCase() === 'ADMIN';
+  const maxAccounts = isAdmin ? Infinity : isPremium ? 10 : 2;
+  const atAccountLimit = !isAdmin && accounts.length >= maxAccounts;
   const hasLimit = dailyLimit > 0;
   const dailyPct = hasLimit ? Math.min(100, Math.round((dailySent / dailyLimit) * 100)) : 100;
   const step1Done = accounts.length > 0;
@@ -466,7 +469,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 title="Open Quick-Start Tutorial"
               >
                 <HelpCircle size={13} />
-                Tutorial
+                <span className="hide-mobile">Tutorial</span>
               </button>
             )}
             {!isPremium && (
@@ -634,7 +637,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             {/* Clean KPI Summary Strip */}
             <section
               data-tour="stats"
-              className="anim-fade-up"
+              className="anim-fade-up kpi-grid"
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
@@ -649,7 +652,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   <Send size={15} color="#818cf8" />
                 </div>
                 <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.02em' }}>{totalSent}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                <div className="hide-mobile" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                   Across {campaigns.length} campaign(s)
                 </div>
               </div>
@@ -669,7 +672,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                     </span>
                   )}
                 </div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
+                <div className="hide-mobile" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
                   {accounts.length} Discord account(s) connected
                 </div>
               </div>
@@ -690,7 +693,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 <div className="progress-track" style={{ marginTop: 10, marginBottom: 6 }}>
                   <div className="progress-fill" style={{ width: `${dailyPct}%` }} />
                 </div>
-                <div style={{ fontSize: 12, color: hasLimit && dailySent >= dailyLimit ? '#fbbf24' : 'var(--text-muted)' }}>
+                <div className="hide-mobile" style={{ fontSize: 12, color: hasLimit && dailySent >= dailyLimit ? '#fbbf24' : 'var(--text-muted)' }}>
                   {hasLimit
                     ? dailySent >= dailyLimit
                       ? 'Daily limit reached — resets at midnight'
@@ -704,17 +707,34 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             <section className="card anim-fade-up">
               <div className="card-header">
                 <div>
-                  <h2 className="card-title">{t(lang, 'yourAccounts')}</h2>
-                  <p className="card-subtitle">{t(lang, 'yourAccountsDesc')}</p>
+                  <h2 className="card-title">
+                    {t(lang, 'yourAccounts')}{' '}
+                    <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-muted)' }}>
+                      ({accounts.length}/{isAdmin ? '∞' : maxAccounts})
+                    </span>
+                  </h2>
+                  <p className="card-subtitle hide-mobile">{t(lang, 'yourAccountsDesc')}</p>
                 </div>
                 <button
                   type="button"
                   data-tour="add-account"
-                  className="btn btn-primary"
-                  onClick={() => setShowAddAccount(true)}
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    if (atAccountLimit) {
+                      if (!isPremium) {
+                        setTicketCategory('access');
+                        setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
+                        setShowSupportTicket(true);
+                      } else {
+                        showToast('Premium plan limit reached (10 accounts max)');
+                      }
+                      return;
+                    }
+                    setShowAddAccount(true);
+                  }}
                 >
-                  <Plus size={16} />
-                  {t(lang, 'addAccount')}
+                  <Plus size={15} />
+                  {atAccountLimit && !isPremium ? 'Upgrade (2/2)' : t(lang, 'addAccount')}
                 </button>
               </div>
 
@@ -728,10 +748,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                     <div key={acc.id} className="account-item">
                       <div className="account-meta">
                         <img src={acc.avatarUrl} alt={acc.username} className="account-avatar" />
-                        <div style={{ minWidth: 0 }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
                           <div className="account-name">{acc.globalName || acc.username}</div>
                           <div className="account-sub mono">
-                            @{acc.username} · {acc.token}
+                            @{acc.username}
+                            <span className="hide-mobile"> · {acc.token}</span>
                           </div>
                         </div>
                       </div>
@@ -792,7 +813,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               <div className="card-header">
                 <div>
                   <h2 className="card-title">{t(lang, 'campaignsTitle')}</h2>
-                  <p className="card-subtitle">{t(lang, 'campaignsDesc')}</p>
+                  <p className="card-subtitle hide-mobile">{t(lang, 'campaignsDesc')}</p>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                   {campaigns.length > 0 && (() => {
@@ -888,7 +909,9 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                               title="Send 1 run immediately"
                             >
                               <Zap size={13} color="#fbbf24" />
-                              Run Now
+                              <span>
+                                Run<span className="hide-mobile"> Now</span>
+                              </span>
                             </button>
                             <button
                               type="button"
@@ -1059,7 +1082,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                         </span>
                       )}
                     </div>
-                    <p className="card-subtitle" style={{ margin: '4px 0 0', fontWeight: 400 }}>
+                    <p className="card-subtitle hide-mobile" style={{ margin: '4px 0 0', fontWeight: 400 }}>
                       Automatically reply to incoming Direct Messages after a human delay with a per-user cooldown.
                     </p>
                   </div>
@@ -1336,7 +1359,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               <button
                 type="button"
                 onClick={() => onNavigate('tickets')}
-                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 12.5 }}
+                style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer', fontSize: 12.5, whiteSpace: 'nowrap' }}
               >
                 My Tickets
               </button>

@@ -731,6 +731,9 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#60a5fa" /> Up to 2 Discord Accounts
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <Check size={14} color="#60a5fa" /> Scheduled &amp; Spintax Campaigns
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -789,6 +792,9 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   Only ~35¢/day — full automation plus 24/7 1-on-1 DM Auto-Responder.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13, color: 'var(--text-secondary)' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Check size={14} color="#fbbf24" /> Up to 10 Discord Accounts
+                  </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <Check size={14} color="#fbbf24" /> Everything in Standard Access
                   </span>

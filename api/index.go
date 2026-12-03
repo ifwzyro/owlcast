@@ -3234,16 +3234,36 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, user *Us
 		}
 
 		var saved DiscordAccount
+		var limitErr string
 		_ = s.store.Update(func(db *Database) {
+			userAccCount := 0
 			for i := range db.Accounts {
-				if db.Accounts[i].UserID == user.ID && db.Accounts[i].DiscordID == ver.DiscordID {
-					db.Accounts[i].EncryptedToken = encToken
-					db.Accounts[i].TokenPreview = MaskToken(ver.Token)
-					db.Accounts[i].Username = ver.Username
-					db.Accounts[i].GlobalName = ver.GlobalName
-					db.Accounts[i].AvatarURL = ver.AvatarURL
-					db.Accounts[i].Status = "active"
-					saved = db.Accounts[i]
+				if db.Accounts[i].UserID == user.ID {
+					userAccCount++
+					if db.Accounts[i].DiscordID == ver.DiscordID {
+						db.Accounts[i].EncryptedToken = encToken
+						db.Accounts[i].TokenPreview = MaskToken(ver.Token)
+						db.Accounts[i].Username = ver.Username
+						db.Accounts[i].GlobalName = ver.GlobalName
+						db.Accounts[i].AvatarURL = ver.AvatarURL
+						db.Accounts[i].Status = "active"
+						saved = db.Accounts[i]
+						return
+					}
+				}
+			}
+			isAdmin := user.Role == "admin" || strings.EqualFold(user.Email, AdminEmail)
+			if !isAdmin {
+				maxAccounts := 2
+				if isPremiumUser(*user) {
+					maxAccounts = 10
+				}
+				if userAccCount >= maxAccounts {
+					if isPremiumUser(*user) {
+						limitErr = "Premium plan includes up to 10 Discord accounts."
+					} else {
+						limitErr = "Free/Standard plan includes up to 2 Discord accounts. Upgrade to Premium ($4.99 / 2w) for up to 10 accounts."
+					}
 					return
 				}
 			}
@@ -3261,6 +3281,10 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, user *Us
 			}
 			db.Accounts = append(db.Accounts, saved)
 		})
+		if limitErr != "" {
+			writeError(w, http.StatusForbidden, limitErr)
+			return
+		}
 		writeJSON(w, http.StatusCreated, map[string]any{"account": saved.Public()})
 
 	default:
