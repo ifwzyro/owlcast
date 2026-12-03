@@ -82,19 +82,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             Invite-Only Discord Automation
           </div>
 
-          <h1
-            style={{
-              margin: 0,
-              fontSize: 'clamp(34px, 4.8vw, 56px)',
-              fontWeight: 700,
-              letterSpacing: '-0.035em',
-              maxWidth: 780,
-              lineHeight: 1.08,
-              color: 'var(--text-primary)',
-              position: 'relative',
-              zIndex: 1,
-            }}
-          >
+          <h1 className="landing-hero-title">
             Discord Channel Campaigns,{' '}
             <span style={{ color: 'var(--accent-blue)' }}>Automated 24/7</span>
           </h1>
@@ -102,7 +90,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           <p
             style={{
               margin: '2px auto 0',
-              fontSize: 16,
+              fontSize: 15.5,
               color: 'var(--text-secondary)',
               maxWidth: 560,
               lineHeight: 1.65,
@@ -115,14 +103,10 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           </p>
 
           <div
+            className="hero-cta-group"
             style={{
-              display: 'flex',
-              gap: 14,
-              marginTop: 14,
+              marginTop: 12,
               marginBottom: 4,
-              flexWrap: 'wrap',
-              justifyContent: 'center',
-              alignItems: 'center',
               position: 'relative',
               zIndex: 1,
             }}
@@ -248,7 +232,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 </div>
 
                 <div
-                  className="campaign-item"
+                  className="campaign-item hide-mobile"
                   style={{
                     margin: 0,
                     background: '#151924',
@@ -310,7 +294,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <WandIcon size={12} color="var(--accent-blue)" />
               Connect -&gt; Configure -&gt; Launch
             </div>
-            <h2 style={{ fontSize: 'clamp(26px, 3.2vw, 34px)', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2, margin: 0 }}>
+            <h2 className="landing-section-title">
               From Zero to Running in 60 Seconds
             </h2>
           </div>
@@ -731,13 +715,14 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
         </section>
 
         {/* 2-Card Plan Comparison */}
-        <section className="anim-fade-up">
-          <div style={{ textAlign: 'center', marginBottom: 32 }}>
+        <section className="anim-fade-up section-ambient-wrap">
+          <div className="section-ambient-glow" aria-hidden="true" />
+          <div style={{ textAlign: 'center', marginBottom: 32, position: 'relative', zIndex: 1 }}>
             <div className="pill-tag" style={{ marginBottom: 12 }}>
               <Crown size={12} color="var(--accent-amber)" />
               Simple Access Plans
             </div>
-            <h2 style={{ fontSize: 'clamp(26px, 3.2vw, 34px)', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2, margin: 0 }}>
+            <h2 className="landing-section-title">
               Choose Standard or Unlock DM Auto-Responder
             </h2>
           </div>
@@ -870,7 +855,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <ShieldCheck size={12} color="var(--accent-blue)" />
               Transparency &amp; Architecture
             </div>
-            <h2 style={{ fontSize: 'clamp(24px, 3vw, 32px)', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2, margin: 0 }}>
+            <h2 className="landing-section-title">
               How Owlcast Handles Access &amp; Data
             </h2>
           </div>
@@ -920,11 +905,9 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           }}
         >
           <h2
+            className="landing-section-title"
             style={{
               margin: '0 auto 10px',
-              fontSize: 'clamp(24px, 3.2vw, 34px)',
-              fontWeight: 700,
-              letterSpacing: '-0.025em',
               maxWidth: 620,
             }}
           >
@@ -941,7 +924,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           >
             Sign in with Discord to request workspace access or open your campaign dashboard.
           </p>
-          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+          <div className="final-cta-group">
             <button
               type="button"
               className="btn btn-primary"
