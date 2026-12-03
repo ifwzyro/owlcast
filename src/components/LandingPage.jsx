@@ -85,39 +85,41 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           <h1
             style={{
               margin: 0,
-              fontSize: 'clamp(32px, 4.6vw, 54px)',
+              fontSize: 'clamp(34px, 4.8vw, 56px)',
               fontWeight: 700,
               letterSpacing: '-0.035em',
-              maxWidth: 820,
-              lineHeight: 1.09,
+              maxWidth: 780,
+              lineHeight: 1.08,
               color: 'var(--text-primary)',
               position: 'relative',
               zIndex: 1,
             }}
           >
-            Send Discord Messages Automatically — Without Risking Your Account
+            Discord Channel Campaigns,{' '}
+            <span style={{ color: 'var(--accent-blue)' }}>Automated 24/7</span>
           </h1>
 
           <p
             style={{
-              margin: '4px auto 0',
-              fontSize: '15.5px',
+              margin: '2px auto 0',
+              fontSize: 16,
               color: 'var(--text-secondary)',
-              maxWidth: 580,
+              maxWidth: 560,
               lineHeight: 1.65,
               position: 'relative',
               zIndex: 1,
             }}
           >
             Connect your Discord account, paste your channel IDs, and set a delay. Owlcast sends
-            messages around the clock with natural timing and live progress tracking.
+            scheduled messages with natural typing pauses and live progress tracking.
           </p>
 
           <div
             style={{
               display: 'flex',
-              gap: 12,
-              marginTop: 10,
+              gap: 14,
+              marginTop: 14,
+              marginBottom: 4,
               flexWrap: 'wrap',
               justifyContent: 'center',
               alignItems: 'center',
@@ -128,7 +130,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <button
               type="button"
               className="btn btn-primary"
-              style={{ padding: '12px 24px', fontSize: 14, minHeight: 44 }}
+              style={{ padding: '12px 26px', fontSize: 14.5, minHeight: 46 }}
               onClick={() => openAskAccess('')}
             >
               {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
@@ -138,7 +140,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ padding: '12px 20px', fontSize: 14, minHeight: 44 }}
+                style={{ padding: '12px 22px', fontSize: 14.5, minHeight: 46 }}
                 onClick={() => onNavigate('dashboard')}
               >
                 Open Dashboard
@@ -147,7 +149,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <button
               type="button"
               className="btn btn-secondary"
-              style={{ padding: '12px 20px', fontSize: 14, minHeight: 44 }}
+              style={{ padding: '12px 22px', fontSize: 14.5, minHeight: 46 }}
               onClick={() => onNavigate('docs')}
             >
               <BookOpen size={15} />
@@ -163,13 +165,13 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 <span style={{ background: '#f59e0b' }} />
                 <span style={{ background: '#22c55e' }} />
               </div>
-              <span className="mono">owlcast.bond/dashboard</span>
-              <span className="status-dot status-active">
+              <span className="preview-url-pill mono">owlcast.bond/dashboard</span>
+              <span className="status-dot status-active" style={{ fontSize: 12 }}>
                 <span className="live-dot" /> Live Preview
               </span>
             </div>
 
-            <div style={{ padding: 24, display: 'grid', gap: 16 }}>
+            <div className="preview-body">
               {/* Top Stats Strip */}
               <div
                 style={{
@@ -177,75 +179,89 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   flexWrap: 'wrap',
-                  gap: 12,
-                  padding: '16px 18px',
+                  gap: 14,
+                  padding: '18px 20px',
                   borderRadius: 12,
-                  background: 'linear-gradient(180deg, rgba(76, 131, 245, 0.08), rgba(23, 27, 38, 0.92))',
-                  border: '1px solid rgba(76, 131, 245, 0.24)',
+                  background: 'linear-gradient(180deg, rgba(76, 131, 245, 0.1) 0%, rgba(21, 25, 36, 0.96) 100%)',
+                  border: '1px solid rgba(76, 131, 245, 0.28)',
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--text-primary)' }}>Live Campaign Telemetry</div>
-                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
+                  <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                    Live Campaign Telemetry
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
                     Natural typing pause &amp; automatic cooldowns active
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <div className="stat-chip">
+                  <div className="stat-chip" style={{ fontSize: 13, padding: '6px 12px' }}>
                     <Send size={13} color="var(--accent-blue)" />
                     <span>Total Sent:</span>
-                    <span className="stat-value">{previewSent}</span>
+                    <span className="stat-value" style={{ fontWeight: 700 }}>{previewSent}</span>
                   </div>
-                  <div className="stat-chip">
+                  <div className="stat-chip" style={{ fontSize: 13, padding: '6px 12px' }}>
                     <Play size={13} color="var(--accent-green)" />
                     <span>Active:</span>
-                    <span className="stat-value">2</span>
+                    <span className="stat-value" style={{ fontWeight: 700 }}>2</span>
                   </div>
                 </div>
               </div>
 
               {/* Sample Campaign Row */}
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))',
-                  gap: 14,
-                }}
-              >
-                <div className="campaign-item" style={{ margin: 0, background: '#171B26', borderColor: '#252B39' }}>
-                  <div className="campaign-top">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong style={{ fontSize: 14 }}>Promo Channel Loop</strong>
-                      <span className="status-dot status-active">
+              <div className="preview-grid">
+                <div
+                  className="campaign-item"
+                  style={{
+                    margin: 0,
+                    background: '#151924',
+                    borderColor: '#283042',
+                    padding: '18px 20px',
+                    borderRadius: 12,
+                  }}
+                >
+                  <div className="campaign-top" style={{ marginBottom: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 15.5, color: 'var(--text-primary)' }}>Promo Channel Loop</strong>
+                      <span className="status-dot status-active" style={{ fontSize: 12 }}>
                         <span className="live-dot" /> Running
                       </span>
                     </div>
                   </div>
-                  <div className="campaign-stats">
-                    <span className="stat-chip">
-                      <Send size={12} color="#818cf8" /> Sent: <strong className="stat-value">{previewSent}</strong>
+                  <div className="campaign-stats" style={{ gap: 8, marginBottom: 12 }}>
+                    <span className="stat-chip" style={{ fontSize: 12.5 }}>
+                      <Send size={12} color="var(--accent-blue)" /> Sent: <strong className="stat-value">{previewSent}</strong>
                     </span>
-                    <span className="stat-chip">
+                    <span className="stat-chip" style={{ fontSize: 12.5 }}>
                       <Clock size={12} /> Every 3 min
                     </span>
-                    <span className="stat-chip mono">
+                    <span className="stat-chip mono" style={{ fontSize: 12.5 }}>
                       <Hash size={12} /> 1294810293
                     </span>
-                    <span className="stat-chip mono">
+                    <span className="stat-chip mono" style={{ fontSize: 12.5 }}>
                       <Hash size={12} /> 1199266379
                     </span>
                   </div>
-                  <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                  <div className="mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                     Spintax: &quot;&#123;Hey|Hi|Yo&#125; check my bio for stock&quot;
                   </div>
                 </div>
 
-                <div className="campaign-item" style={{ margin: 0 }}>
-                  <div className="campaign-top">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong style={{ fontSize: 14 }}>Easy 3-Step Setup</strong>
-                      <span className="pill-tag" style={{ marginBottom: 0 }}>
-                        <Sparkles size={11} /> 1 Min
+                <div
+                  className="campaign-item"
+                  style={{
+                    margin: 0,
+                    background: '#151924',
+                    borderColor: '#283042',
+                    padding: '18px 20px',
+                    borderRadius: 12,
+                  }}
+                >
+                  <div className="campaign-top" style={{ marginBottom: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: 15.5, color: 'var(--text-primary)' }}>Easy 3-Step Setup</strong>
+                      <span className="pill-tag" style={{ marginBottom: 0, fontSize: 11.5 }}>
+                        <Sparkles size={11} color="var(--accent-blue)" /> 1 Min
                       </span>
                     </div>
                   </div>
@@ -256,10 +272,10 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                       listStyle: 'none',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 7,
-                      fontSize: 12.5,
+                      gap: 10,
+                      fontSize: 13.5,
                       color: 'var(--text-secondary)',
-                      lineHeight: 1.45,
+                      lineHeight: 1.5,
                     }}
                   >
                     {[
@@ -267,13 +283,13 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                       'Write your message & Spintax variations',
                       'Paste channel IDs and click Create Campaign',
                     ].map((pt, idx) => (
-                      <li key={idx} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <li key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <span
                           style={{
                             width: 6,
                             height: 6,
                             borderRadius: '50%',
-                            background: '#3b82f6',
+                            background: 'var(--accent-blue)',
                             flexShrink: 0,
                           }}
                         />
@@ -289,8 +305,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
         {/* 3-Step Quick Flow: Connect -> Configure -> Launch */}
         <section className="anim-fade-up">
-          <div style={{ textAlign: 'center', marginBottom: 28 }}>
-            <div className="pill-tag" style={{ marginBottom: 10 }}>
+          <div style={{ textAlign: 'center', marginBottom: 32 }}>
+            <div className="pill-tag" style={{ marginBottom: 12 }}>
               <WandIcon size={12} color="var(--accent-blue)" />
               Connect -&gt; Configure -&gt; Launch
             </div>
@@ -299,51 +315,50 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             </h2>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))',
-              gap: 18,
-              alignItems: 'stretch',
-            }}
-          >
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div className="three-step-grid">
+            <div className="card step-card">
+              <div>
                 <span className="pill-tag" style={{ marginBottom: 0 }}>
                   <KeyRound size={12} color="var(--accent-blue)" />
-                  Step 1
+                  Step 01
                 </span>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em' }}>Connect Token</h3>
               </div>
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--text-primary)' }}>
+                Connect Token
+              </h3>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
                 Paste your Discord token or follow our animated <span className="mono">/token</span> guide.
                 Sealed immediately with AES-256-GCM encryption.
               </p>
             </div>
 
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="card step-card">
+              <div>
                 <span className="pill-tag" style={{ marginBottom: 0 }}>
                   <Sliders size={12} color="var(--accent-blue)" />
-                  Step 2
+                  Step 02
                 </span>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em' }}>Pick Channels &amp; Spintax</h3>
               </div>
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--text-primary)' }}>
+                Pick Channels &amp; Spintax
+              </h3>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
                 Add Channel IDs, write <span className="mono">&#123;Hi|Hey|Yo&#125;</span> variations, and
                 preview your exact post inside Discord&apos;s native chat UI before starting.
               </p>
             </div>
 
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div className="card step-card">
+              <div>
                 <span className="pill-tag" style={{ marginBottom: 0 }}>
                   <Send size={12} color="var(--accent-blue)" />
-                  Step 3
+                  Step 03
                 </span>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em' }}>Auto-Send &amp; Log DMs</h3>
               </div>
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--text-primary)' }}>
+                Auto-Send &amp; Log DMs
+              </h3>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
                 Owlcast auto-learns channel slowmodes, routes REST calls through isolated proxies, and
                 forwards incoming DMs to your webhook.
               </p>
@@ -353,14 +368,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
         {/* Animated AES-256-GCM Token Security Showcase */}
         <section className="card anim-fade-up" style={{ borderColor: 'rgba(54, 201, 143, 0.25)' }}>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
-              gap: 28,
-              alignItems: 'center',
-            }}
-          >
+          <div className="split-showcase-grid">
             <div>
               <div
                 className="pill-tag"
@@ -377,7 +385,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <h2 className="card-title" style={{ fontSize: 'clamp(24px, 3vw, 32px)', letterSpacing: '-0.025em', lineHeight: 1.2, marginBottom: 12 }}>
                 Your Discord Token Never Sits in Plaintext
               </h2>
-              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 16 }}>
+              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
                 Every token is encrypted with authenticated <strong>AES-256-GCM</strong> and a unique
                 96-bit random nonce before touching storage. Even database snapshots contain only
                 sealed ciphertext.
@@ -397,13 +405,13 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 background: '#080A0F',
                 border: '1px solid #252B39',
                 borderRadius: 12,
-                padding: '18px 20px',
+                padding: '20px 22px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 12,
+                gap: 14,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
                 <span className="mono" style={{ color: 'var(--text-secondary)' }}>
                   {encPhase === 0
                     ? '1. Input Token'
@@ -422,7 +430,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <div
                 className="mono"
                 style={{
-                  padding: '12px 14px',
+                  padding: '14px 16px',
                   borderRadius: 10,
                   background: '#171B26',
                   border:
@@ -433,7 +441,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   color: encPhase === 2 ? 'var(--accent-green)' : encPhase === 1 ? 'var(--accent-amber)' : 'var(--text-primary)',
                   wordBreak: 'break-all',
                   transition: 'all 0.3s ease',
-                  minHeight: 46,
+                  minHeight: 48,
                 }}
               >
                 {encPhase === 0
@@ -450,8 +458,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
         <section className="feature-split anim-fade-up anim-delay-2">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div className="pill-tag" style={{ alignSelf: 'flex-start', marginBottom: 0 }}>
-              <ShieldCheck size={13} color="var(--accent-green)" />
-              Built for Account Safety
+              <ShieldCheck size={13} color="var(--accent-blue)" />
+              Built for Reliability
             </div>
             <h2
               style={{
@@ -470,30 +478,24 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               from your browser.
             </p>
 
-            <div style={{ display: 'grid', gap: 12, marginTop: 4 }}>
-              <div className="account-item" style={{ background: '#10131B', borderColor: '#252B39', padding: '14px 16px' }}>
-                <div>
-                  <div className="account-name" style={{ fontSize: 15 }}>Human-Like Timing &amp; Typing Pulse</div>
-                  <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, marginTop: 3 }}>
-                    Slightly varies every delay and shows a natural typing indicator before sending.
-                  </div>
+            <div className="feature-list-rows" style={{ marginTop: 4 }}>
+              <div className="feature-list-row">
+                <div className="account-name" style={{ fontSize: 15, fontWeight: 600 }}>Human-Like Timing &amp; Typing Pulse</div>
+                <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, lineHeight: 1.55 }}>
+                  Slightly varies every delay and shows a natural typing indicator before sending.
                 </div>
               </div>
-              <div className="account-item" style={{ background: '#10131B', borderColor: '#252B39', padding: '14px 16px' }}>
-                <div>
-                  <div className="account-name" style={{ fontSize: 15 }}>Automatic Slowmode &amp; Cooldown Protection</div>
-                  <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, marginTop: 3 }}>
-                    Waits out channel cooldowns automatically and pauses if your account is
-                    challenged.
-                  </div>
+              <div className="feature-list-row">
+                <div className="account-name" style={{ fontSize: 15, fontWeight: 600 }}>Automatic Slowmode &amp; Cooldown Pacing</div>
+                <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, lineHeight: 1.55 }}>
+                  Waits out channel cooldowns automatically and pauses if your account is
+                  challenged.
                 </div>
               </div>
-              <div className="account-item" style={{ background: '#10131B', borderColor: '#252B39', padding: '14px 16px' }}>
-                <div>
-                  <div className="account-name" style={{ fontSize: 15 }}>Edit, Pause &amp; Test-Send Anytime</div>
-                  <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, marginTop: 3 }}>
-                    Update messages or channel IDs on the fly, or click Run Now to test instantly.
-                  </div>
+              <div className="feature-list-row">
+                <div className="account-name" style={{ fontSize: 15, fontWeight: 600 }}>Edit, Pause &amp; Test-Send Anytime</div>
+                <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, lineHeight: 1.55 }}>
+                  Update messages or channel IDs on the fly, or click Run Now to test instantly.
                 </div>
               </div>
             </div>
@@ -514,19 +516,12 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <Mail size={13} color="var(--accent-blue)" />
             DM Logging
           </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
-              gap: 28,
-              alignItems: 'center',
-            }}
-          >
+          <div className="split-showcase-grid">
             <div>
               <h2 className="card-title" style={{ fontSize: 'clamp(24px, 3vw, 32px)', letterSpacing: '-0.025em', lineHeight: 1.2, marginBottom: 12 }}>
                 Never Miss a DM or Direct Ping
               </h2>
-              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 16 }}>
+              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
                 Optionally paste a Discord Webhook URL when creating a campaign. Owlcast listens
                 for incoming Direct Messages and direct <span className="mono">@user</span> pings in
                 servers (automatically ignoring <span className="mono">@everyone</span> and{' '}
@@ -549,24 +544,19 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               </div>
             </div>
 
-            <div
-              style={{
-                display: 'grid',
-                gap: 12,
-              }}
-            >
+            <div style={{ display: 'grid', gap: 14 }}>
               <div
                 style={{
                   background: '#080A0F',
                   border: '1px solid #252B39',
                   borderRadius: 12,
-                  padding: '14px 16px',
-                  fontSize: 13,
-                  lineHeight: 1.55,
+                  padding: '18px 20px',
+                  fontSize: 13.5,
+                  lineHeight: 1.6,
                 }}
               >
-                <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <BellRing size={14} color="#93c5fd" />
+                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <BellRing size={15} color="#93c5fd" />
                   You Were Pinged
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
@@ -579,17 +569,18 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 <div
                   className="mono"
                   style={{
-                    marginTop: 8,
-                    padding: '8px 10px',
+                    marginTop: 10,
+                    padding: '10px 12px',
                     borderRadius: 8,
                     background: '#171B26',
                     border: '1px solid #252B39',
                     color: 'var(--text-primary)',
+                    fontSize: 13,
                   }}
                 >
                   &lt;@you&gt; check this out
                 </div>
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent-blue)', fontWeight: 500 }}>
+                <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--accent-blue)', fontWeight: 500 }}>
                   Jump: Click Here ↗
                 </div>
               </div>
@@ -599,13 +590,13 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   background: '#080A0F',
                   border: '1px solid #252B39',
                   borderRadius: 12,
-                  padding: '14px 16px',
-                  fontSize: 13,
-                  lineHeight: 1.55,
+                  padding: '18px 20px',
+                  fontSize: 13.5,
+                  lineHeight: 1.6,
                 }}
               >
-                <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 7 }}>
-                  <Mail size={14} color="var(--accent-blue)" />
+                <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Mail size={15} color="var(--accent-blue)" />
                   New DM
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
@@ -615,17 +606,18 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 <div
                   className="mono"
                   style={{
-                    marginTop: 8,
-                    padding: '8px 10px',
+                    marginTop: 10,
+                    padding: '10px 12px',
                     borderRadius: 8,
                     background: '#171B26',
                     border: '1px solid #252B39',
                     color: 'var(--text-primary)',
+                    fontSize: 13,
                   }}
                 >
                   hi
                 </div>
-                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--accent-blue)', fontWeight: 500 }}>
+                <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--accent-blue)', fontWeight: 500 }}>
                   Jump: Click Here ↗
                 </div>
               </div>
@@ -637,32 +629,25 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
         <section
           className="card anim-fade-up"
           style={{
-            borderColor: 'rgba(216, 172, 85, 0.32)',
-            background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.05) 0%, #10131B 55%)',
+            borderColor: 'rgba(216, 172, 85, 0.24)',
+            background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.035) 0%, #10131B 55%)',
           }}
         >
-          <div className="pill-tag" style={{ marginBottom: 12, color: 'var(--accent-amber)', borderColor: 'rgba(216, 172, 85, 0.35)', background: 'rgba(216, 172, 85, 0.1)' }}>
+          <div className="pill-tag" style={{ marginBottom: 12, color: 'var(--accent-amber)', borderColor: 'rgba(216, 172, 85, 0.28)', background: 'rgba(216, 172, 85, 0.08)' }}>
             <Crown size={13} />
-            Premium Feature · Only $4.99 / 2 Weeks (~35¢/day)
+            Premium Feature · $4.99 / 2 Weeks
           </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
-              gap: 28,
-              alignItems: 'center',
-            }}
-          >
+          <div className="split-showcase-grid">
             <div>
               <h2 className="card-title" style={{ fontSize: 'clamp(24px, 3vw, 32px)', letterSpacing: '-0.025em', lineHeight: 1.2, marginBottom: 12 }}>
                 Discord DM Auto-Responder
               </h2>
-              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 16 }}>
+              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
                 Separate from your campaigns—enable DM Auto-Responder per Discord account. Whenever
                 someone sends you a Direct Message, Owlcast waits a natural delay, shows typing,
                 and sends your custom reply with a per-user cooldown so it never loops.
               </p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 18 }}>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
                 <span className="stat-chip">
                   <MessageCircle size={12} color="var(--accent-amber)" />
                   DM-Only Replies
@@ -679,10 +664,10 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <button
                 type="button"
                 className="btn btn-primary"
-                style={{ padding: '10px 18px', fontSize: 14 }}
+                style={{ padding: '11px 20px', fontSize: 14 }}
                 onClick={() => openAskAccess('Buying Premium ($4.99 / 2 weeks)')}
               >
-                Buy Premium — Only $4.99 / 2 weeks
+                Get Premium — $4.99 / 2w
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -692,16 +677,16 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 background: '#080A0F',
                 border: '1px solid #252B39',
                 borderRadius: 12,
-                padding: '16px 18px',
+                padding: '20px 22px',
                 display: 'flex',
                 flexDirection: 'column',
-                gap: 12,
-                minHeight: 182,
+                gap: 14,
+                minHeight: 196,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--text-muted)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5, color: 'var(--text-secondary)' }}>
                 <span className="mono">Direct Message · @buyer_01</span>
-                <span className="status-dot status-active">
+                <span className="status-dot status-active" style={{ fontSize: 12 }}>
                   <span className="live-dot" /> Live Preview
                 </span>
               </div>
@@ -711,17 +696,17 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   alignSelf: 'flex-start',
                   background: '#171B26',
                   border: '1px solid #252B39',
-                  borderRadius: '10px 10px 10px 2px',
-                  padding: '9px 13px',
-                  fontSize: 13.5,
+                  borderRadius: '12px 12px 12px 3px',
+                  padding: '11px 15px',
+                  fontSize: 14,
                 }}
               >
-                <strong style={{ color: '#93c5fd', fontSize: 11.5 }}>@buyer_01</strong>
-                <div style={{ marginTop: 2 }}>hey, still available? price?</div>
+                <strong style={{ color: '#93c5fd', fontSize: 12 }}>@buyer_01</strong>
+                <div style={{ marginTop: 3 }}>hey, still available? price?</div>
               </div>
 
               {dmStep === 1 && (
-                <div style={{ alignSelf: 'flex-end', fontSize: 12.5, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                <div style={{ alignSelf: 'flex-end', fontSize: 13, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
                   Alex is typing…
                 </div>
               )}
@@ -732,13 +717,13 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     alignSelf: 'flex-end',
                     background: 'rgba(76, 131, 245, 0.14)',
                     border: '1px solid rgba(76, 131, 245, 0.32)',
-                    borderRadius: '10px 10px 2px 10px',
-                    padding: '9px 13px',
-                    fontSize: 13.5,
+                    borderRadius: '12px 12px 3px 12px',
+                    padding: '11px 15px',
+                    fontSize: 14,
                   }}
                 >
-                  <strong style={{ color: 'var(--accent-amber)', fontSize: 11.5 }}>You (Auto-Reply)</strong>
-                  <div style={{ marginTop: 2 }}>check my bio / dm @main</div>
+                  <strong style={{ color: 'var(--accent-amber)', fontSize: 12 }}>You (Auto-Reply)</strong>
+                  <div style={{ marginTop: 3 }}>check my bio / dm @main</div>
                 </div>
               )}
             </div>
@@ -747,8 +732,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
         {/* 2-Card Plan Comparison */}
         <section className="anim-fade-up">
-          <div style={{ textAlign: 'center', marginBottom: 28 }}>
-            <div className="pill-tag" style={{ marginBottom: 10 }}>
+          <div style={{ textAlign: 'center', marginBottom: 32 }}>
+            <div className="pill-tag" style={{ marginBottom: 12 }}>
               <Crown size={12} color="var(--accent-amber)" />
               Simple Access Plans
             </div>
@@ -757,25 +742,26 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             </h2>
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
-              gap: 20,
-              alignItems: 'stretch',
-            }}
-          >
+          <div className="pricing-grid">
             {/* Standard Card */}
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 22 }}>
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 24 }}>
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                   <h3 className="card-title" style={{ margin: 0, fontSize: 19 }}>Standard Access</h3>
                   <span className="pill-tag" style={{ marginBottom: 0 }}>Invite-Only</span>
                 </div>
-                <p className="card-subtitle" style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 18 }}>
-                  Everything needed for safe automated Discord channel campaigns.
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+                  <span style={{ fontSize: 32, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)' }}>
+                    Free
+                  </span>
+                  <span style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                    with approved invite
+                  </span>
+                </div>
+                <p className="card-subtitle" style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
+                  Core tools for scheduled Discord channel campaigns and webhook logging.
                 </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 11, fontSize: 14, color: 'var(--text-secondary)' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--accent-blue)" /> Up to 2 Discord Accounts
                   </span>
@@ -796,7 +782,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <button
                 type="button"
                 className="btn btn-secondary"
-                style={{ width: '100%', minHeight: 42, fontSize: 14 }}
+                style={{ width: '100%', minHeight: 44, fontSize: 14, marginTop: 'auto' }}
                 onClick={() => openAskAccess('Request Standard Access')}
               >
                 Ask Standard Access
@@ -811,13 +797,14 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                gap: 22,
-                borderColor: 'rgba(216, 172, 85, 0.38)',
-                background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.06) 0%, #10131B 60%)',
+                gap: 24,
+                borderColor: 'rgba(216, 172, 85, 0.36)',
+                background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.06) 0%, #10131B 58%)',
+                boxShadow: '0 24px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(216, 172, 85, 0.14)',
               }}
             >
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                   <h3 className="card-title" style={{ margin: 0, fontSize: 19, display: 'flex', alignItems: 'center', gap: 7 }}>
                     <Crown size={17} color="var(--accent-amber)" />
                     Premium
@@ -827,17 +814,25 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     style={{
                       marginBottom: 0,
                       color: 'var(--accent-amber)',
-                      borderColor: 'rgba(216, 172, 85, 0.38)',
-                      background: 'rgba(216, 172, 85, 0.12)',
+                      borderColor: 'rgba(216, 172, 85, 0.35)',
+                      background: 'rgba(216, 172, 85, 0.1)',
                     }}
                   >
-                    $4.99 / 2 Weeks
+                    Full Automation
                   </span>
                 </div>
-                <p className="card-subtitle" style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 18 }}>
-                  Only ~35¢/day — full automation plus 24/7 1-on-1 DM Auto-Responder.
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+                  <span style={{ fontSize: 32, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)' }}>
+                    $4.99
+                  </span>
+                  <span style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
+                    / 2 weeks (~35¢/day)
+                  </span>
+                </div>
+                <p className="card-subtitle" style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
+                  Full automation capacity plus 24/7 1-on-1 DM Auto-Responder.
                 </p>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 11, fontSize: 14, color: 'var(--text-secondary)' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--accent-amber)" /> Up to 10 Discord Accounts
                   </span>
@@ -858,13 +853,112 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <button
                 type="button"
                 className="btn btn-primary"
-                style={{ width: '100%', minHeight: 42, fontSize: 14 }}
+                style={{ width: '100%', minHeight: 44, fontSize: 14, marginTop: 'auto' }}
                 onClick={() => openAskAccess('Buying Premium ($4.99 / 2 weeks)')}
               >
                 Buy Premium — $4.99 / 2w
                 <ArrowRight size={14} />
               </button>
             </div>
+          </div>
+        </section>
+
+        {/* Transparency & Architecture */}
+        <section className="anim-fade-up">
+          <div style={{ textAlign: 'center', marginBottom: 30 }}>
+            <div className="pill-tag" style={{ marginBottom: 12 }}>
+              <ShieldCheck size={12} color="var(--accent-blue)" />
+              Transparency &amp; Architecture
+            </div>
+            <h2 style={{ fontSize: 'clamp(24px, 3vw, 32px)', fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.2, margin: 0 }}>
+              How Owlcast Handles Access &amp; Data
+            </h2>
+          </div>
+
+          <div className="trust-grid">
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Authorization &amp; Scope
+              </h3>
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+                Workspace sign-in uses Discord OAuth2. Campaign accounts are connected by you inside
+                your dashboard; Owlcast is an independent tool and is not affiliated with or
+                endorsed by Discord.
+              </p>
+            </div>
+
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Encrypted Token Storage
+              </h3>
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+                Submitted tokens are encrypted with AES-256-GCM and a unique 96-bit nonce before
+                persistence. You can remove any connected account or pause campaigns at any time.
+              </p>
+            </div>
+
+            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Documentation &amp; Support
+              </h3>
+              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
+                Review setup guides in Docs, answers in FAQ, and release notes in Changelog, or open
+                a support ticket directly for access and billing help.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Final CTA */}
+        <section
+          className="card anim-fade-up"
+          style={{
+            textAlign: 'center',
+            padding: '40px 28px',
+            background: 'linear-gradient(180deg, rgba(76, 131, 245, 0.08) 0%, #10131B 100%)',
+            borderColor: 'rgba(76, 131, 245, 0.28)',
+          }}
+        >
+          <h2
+            style={{
+              margin: '0 auto 10px',
+              fontSize: 'clamp(24px, 3.2vw, 34px)',
+              fontWeight: 700,
+              letterSpacing: '-0.025em',
+              maxWidth: 620,
+            }}
+          >
+            Ready to Automate Your Discord Campaigns?
+          </h2>
+          <p
+            style={{
+              margin: '0 auto 24px',
+              fontSize: 15,
+              color: 'var(--text-secondary)',
+              maxWidth: 520,
+              lineHeight: 1.6,
+            }}
+          >
+            Sign in with Discord to request workspace access or open your campaign dashboard.
+          </p>
+          <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ padding: '12px 26px', fontSize: 14.5, minHeight: 46 }}
+              onClick={() => openAskAccess('')}
+            >
+              {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
+              <ArrowRight size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: '12px 22px', fontSize: 14.5, minHeight: 46 }}
+              onClick={() => onNavigate('docs')}
+            >
+              Read Docs
+            </button>
           </div>
         </section>
       </main>

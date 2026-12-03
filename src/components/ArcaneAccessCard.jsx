@@ -6,25 +6,26 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
   return (
     <div
       style={{
-        background: 'linear-gradient(165deg, rgba(79, 70, 229, 0.14) 0%, rgba(17, 17, 22, 0.96) 55%)',
-        border: '1px solid rgba(99, 102, 241, 0.32)',
+        background: 'linear-gradient(165deg, rgba(76, 131, 245, 0.1) 0%, #10131B 58%)',
+        border: '1px solid #2A3244',
         borderRadius: 16,
-        padding: '24px 22px',
-        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55)',
+        padding: '26px 24px',
+        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04)',
         display: 'flex',
         flexDirection: 'column',
-        gap: 16,
-        maxWidth: 360,
+        gap: 18,
+        width: '100%',
+        maxWidth: 420,
         margin: '0 auto',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <OwlWizardLogo size={34} />
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <OwlWizardLogo size={36} />
           <div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#fff' }}>Owlcast Premium</div>
-            <div style={{ fontSize: 11.5, color: '#fbbf24', fontWeight: 600 }}>
-              Only $4.99 / 2 weeks (~35¢/day)
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Owlcast Workspace</div>
+            <div style={{ fontSize: 12.5, color: 'var(--accent-amber)', fontWeight: 600, marginTop: 2 }}>
+              Premium: $4.99 / 2 weeks
             </div>
           </div>
         </div>
@@ -35,56 +36,56 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
 
       <div
         style={{
-          background: '#0d0d12',
-          border: '1px solid #22222c',
-          borderRadius: 10,
-          padding: '10px 12px',
+          background: '#080A0F',
+          border: '1px solid #252B39',
+          borderRadius: 12,
+          padding: '14px 16px',
           display: 'flex',
           flexDirection: 'column',
-          gap: 8,
-          fontSize: 12,
+          gap: 10,
+          fontSize: 13,
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span className="mono" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Send size={11} /> #promo-chat
+          <span className="mono" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 7 }}>
+            <Send size={12} /> #promo-chat
           </span>
-          <span style={{ color: '#4ade80', fontWeight: 600 }}>Sent</span>
+          <span style={{ color: 'var(--accent-green)', fontWeight: 600 }}>Sent</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span className="mono" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <ShieldCheck size={11} color="#4ade80" /> #marketplace
+          <span className="mono" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 7 }}>
+            <ShieldCheck size={12} color="var(--accent-green)" /> #marketplace
           </span>
-          <span style={{ color: '#a1a1aa' }}>Typing…</span>
+          <span style={{ color: 'var(--text-secondary)' }}>Typing…</span>
         </div>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 7, fontSize: 13, color: '#e4e4e7' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Check size={14} color="#fbbf24" /> DM-only Auto-Responder (custom reply)
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5, color: 'var(--text-secondary)' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+          <Check size={15} color="var(--accent-amber)" /> DM-only Auto-Responder (custom reply)
         </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Check size={14} color="#818cf8" /> Up to 10 rotating message variations
+        <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+          <Check size={15} color="var(--accent-blue)" /> Up to 10 rotating message variations
         </span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Check size={14} color="#818cf8" /> Automatic cooldown &amp; slowmode safety
+        <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+          <Check size={15} color="var(--accent-blue)" /> Automatic cooldown &amp; slowmode pacing
         </span>
       </div>
 
-      <div style={{ display: 'flex', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 10, marginTop: 2 }}>
         <button
           type="button"
           className="btn btn-primary"
-          style={{ flex: 1, padding: '10px 14px' }}
+          style={{ flex: 1, minHeight: 42, fontSize: 13.5 }}
           onClick={onAskAccess}
         >
-          Buy / Ask Access
+          Ask Access
           <ArrowRight size={15} />
         </button>
         <button
           type="button"
           className="btn btn-secondary"
-          style={{ padding: '10px 14px' }}
+          style={{ minHeight: 42, padding: '0 16px', fontSize: 13.5 }}
           onClick={onAction}
         >
           {isAuthenticated ? 'Dashboard' : 'Login'}
