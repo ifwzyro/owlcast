@@ -1,331 +1,506 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { Ticket, Plus, RefreshCw, Copy, Check, ArrowRight, Search, KeyRound } from 'lucide-react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  Ticket,
+  Plus,
+  RefreshCw,
+  ArrowRight,
+  Send,
+  CheckCircle2,
+  Lock,
+  MessageSquare,
+  LogIn,
+} from 'lucide-react';
 import { api } from '../api.js';
 import { PublicHeader } from './PublicHeader.jsx';
 import { TicketModal } from './TicketModal.jsx';
 
-function safeGet(key) {
-  try {
-    return localStorage.getItem(key) || '';
-  } catch {
-    return '';
-  }
-}
-
-function safeSet(key, val) {
-  try {
-    localStorage.setItem(key, val);
-  } catch {
-    // ignore storage errors on restricted mobile browsers
-  }
-}
-
-export function TicketsPage({ onNavigate, isAuthenticated, userEmail = '' }) {
-  const [email, setEmail] = useState(
-    () => userEmail || safeGet('owlcast_ticket_email')
-  );
-  const [inputEmail, setInputEmail] = useState(
-    () => userEmail || safeGet('owlcast_ticket_email')
-  );
+export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmail = '' }) {
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
   const [showNewModal, setShowNewModal] = useState(false);
-  const [copiedId, setCopiedId] = useState('');
-  const [revealedCreds, setRevealedCreds] = useState({});
-  const [revealingId, setRevealingId] = useState('');
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [sendingId, setSendingId] = useState('');
 
-  const fetchTickets = useCallback(async (targetEmail) => {
-    const clean = (targetEmail || '').trim().toLowerCase();
-    if (!clean) return;
-    setLoading(true);
+  const fetchMyTickets = useCallback(async (silent = false) => {
+    if (!isAuthenticated) return;
+    if (!silent) setLoading(true);
     setError('');
     try {
-      const res = await api.listTicketsByEmail(clean);
+      const res = await api.getMyTickets();
       setTickets(res.tickets || []);
-      safeSet('owlcast_ticket_email', clean);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Unable to load your tickets.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  }, []);
-
-  async function handleRevealCreds(ticket) {
-    if (revealingId) return;
-    setRevealingId(ticket.id);
-    setError('');
-    try {
-      const res = await api.lookupTicket(ticket.id, ticket.email);
-      if (res?.ticket) {
-        setRevealedCreds((prev) => ({ ...prev, [ticket.id]: res.ticket }));
-      }
-    } catch (err) {
-      setError(err.message || 'Unable to reveal credentials.');
-    } finally {
-      setRevealingId('');
-    }
-  }
+  }, [isAuthenticated]);
 
   useEffect(() => {
-    if (email) {
-      fetchTickets(email);
-      const poll = setInterval(() => fetchTickets(email), 6000);
-      return () => clearInterval(poll);
-    }
-  }, [email, fetchTickets]);
+    if (!isAuthenticated) return;
+    fetchMyTickets(false);
+    const poll = setInterval(() => fetchMyTickets(true), 5000);
+    return () => clearInterval(poll);
+  }, [isAuthenticated, fetchMyTickets]);
 
-  function handleSearchSubmit(e) {
-    e.preventDefault();
-    const clean = inputEmail.trim().toLowerCase();
-    if (!clean) return;
-    setEmail(clean);
+  async function handleClientReply(ticket) {
+    const text = (replyDrafts[ticket.id] || '').trim();
+    if (!text || sendingId) return;
+    setSendingId(ticket.id);
+    setError('');
+    try {
+      const res = await api.replyMyTicket(ticket.id, text);
+      if (res?.ticket) {
+        setTickets((prev) => prev.map((item) => (item.id === ticket.id ? res.ticket : item)));
+      } else {
+        await fetchMyTickets(true);
+      }
+      setReplyDrafts((prev) => ({ ...prev, [ticket.id]: '' }));
+    } catch (err) {
+      setError(err.message || 'Failed to send reply.');
+    } finally {
+      setSendingId('');
+    }
   }
 
-  function copyCreds(t) {
-    const text = `Owlcast Login\nEmail: ${t.email}\nPassword: ${t.grantedPassword}`;
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).catch(() => {});
+  const counts = useMemo(() => {
+    const map = { all: tickets.length, open: 0, replied: 0, approved: 0, closed: 0 };
+    for (const t of tickets) {
+      if (t.status === 'open') map.open += 1;
+      else if (t.status === 'replied') map.replied += 1;
+      else if (t.status === 'approved') map.approved += 1;
+      else if (t.status === 'closed') map.closed += 1;
     }
-    setCopiedId(t.id);
-    setTimeout(() => setCopiedId(''), 2000);
-  }
+    return map;
+  }, [tickets]);
+
+  const visibleTickets = useMemo(() => {
+    if (statusFilter === 'all') return tickets;
+    return tickets.filter((t) => t.status === statusFilter);
+  }, [tickets, statusFilter]);
 
   return (
     <div className="app-shell">
-      <PublicHeader page="tickets" onNavigate={onNavigate} isAuthenticated={isAuthenticated} />
+      <PublicHeader
+        page="tickets"
+        onNavigate={onNavigate}
+        isAuthenticated={isAuthenticated}
+        user={user}
+      />
 
-      <main className="main-container" style={{ maxWidth: 880 }}>
+      <main className="main-container" style={{ maxWidth: 920 }}>
         <section className="card card-highlight anim-fade-up">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
             <div>
               <div className="pill-tag" style={{ marginBottom: 8 }}>
-                <Ticket size={12} />
+                <Ticket size={12} color="var(--accent-blue)" />
                 My Tickets
               </div>
               <h1 className="card-title" style={{ fontSize: 24, marginBottom: 4 }}>
                 Access &amp; Support Tickets
               </h1>
               <p className="card-subtitle">
-                View all your tickets, admin replies, and approved login credentials in one place.
+                Track your access requests, chat directly with support, and view approved plan details.
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setShowNewModal(true)}
-            >
-              <Plus size={15} />
-              New Ticket
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {isAuthenticated && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={loading}
+                  onClick={() => fetchMyTickets(false)}
+                  title="Refresh tickets"
+                >
+                  <RefreshCw size={14} />
+                  Refresh
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => setShowNewModal(true)}
+              >
+                <Plus size={15} />
+                New Ticket
+              </button>
+            </div>
           </div>
         </section>
 
-        <section className="card anim-fade-up">
-          <form
-            onSubmit={handleSearchSubmit}
-            style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}
-          >
-            <div style={{ position: 'relative', flex: '1 1 260px' }}>
-              <Search
-                size={14}
-                color="#71717a"
-                style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)' }}
-              />
-              <input
-                type="email"
-                className="input"
-                placeholder="Enter your email to load all your tickets…"
-                value={inputEmail}
-                onChange={(e) => setInputEmail(e.target.value)}
-                style={{ paddingLeft: 32 }}
-                required
-              />
+        {!isAuthenticated ? (
+          <section className="card anim-fade-up" style={{ textAlign: 'center', padding: '32px 24px' }}>
+            <div className="pill-tag" style={{ marginBottom: 10 }}>
+              <Lock size={12} color="var(--accent-blue)" />
+              Discord Sign-In Required
             </div>
-            <button type="submit" className="btn btn-primary" disabled={loading}>
-              {loading ? 'Loading…' : 'Load My Tickets'}
-            </button>
-            {email && (
+            <h2 className="card-title" style={{ fontSize: 20, marginBottom: 8 }}>
+              Sign In to View Your Tickets
+            </h2>
+            <p className="card-subtitle" style={{ maxWidth: 480, margin: '0 auto 20px' }}>
+              Tickets are tied securely to your Discord account so only you can read your conversations and access approvals.
+            </p>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => onNavigate('login')}
+              >
+                <LogIn size={15} />
+                Login with Discord
+              </button>
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => fetchTickets(email)}
-                title="Refresh"
+                onClick={() => setShowNewModal(true)}
               >
-                <RefreshCw size={14} />
+                <Plus size={15} />
+                Submit New Ticket
               </button>
-            )}
-          </form>
-
-          {error && <div className="error-banner">{error}</div>}
-
-          {!email ? (
-            <div className="empty-box">
-              Enter your email above or click <strong>New Ticket</strong> to submit an access or
-              support request.
             </div>
-          ) : tickets.length === 0 ? (
-            <div className="empty-box">
-              No tickets found for <span className="mono">{email}</span>.
-            </div>
-          ) : (
-            <div className="campaign-list">
-              {tickets.map((t) => (
-                <div key={t.id} className="campaign-item">
-                  <div className="campaign-top">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
-                        {t.id}
-                      </span>
-                      <span className="pill-tag" style={{ marginBottom: 0 }}>
-                        {t.category === 'support' ? 'Support' : 'Ask Access'}
-                      </span>
-                      <span
-                        className={`status-dot ${
-                          t.status === 'approved'
-                            ? 'status-active'
-                            : t.status === 'open' || t.status === 'replied'
-                              ? 'status-paused'
-                              : 'status-idle'
-                        }`}
-                      >
-                        {t.status.toUpperCase()}
-                      </span>
-                      <strong style={{ fontSize: 15 }}>{t.subject}</strong>
-                    </div>
-                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      {new Date(t.createdAt).toLocaleString()}
-                    </span>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 8,
-                      background: '#0e0e13',
-                      border: '1px solid #202029',
-                      fontSize: 13,
-                      color: 'var(--text-secondary)',
-                      whiteSpace: 'pre-wrap',
-                      wordBreak: 'break-word',
-                    }}
+          </section>
+        ) : (
+          <section className="card anim-fade-up">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+              <div className="segmented" style={{ width: 'auto' }}>
+                {[
+                  { key: 'all', label: `All (${counts.all})` },
+                  { key: 'open', label: `Open (${counts.open})` },
+                  { key: 'replied', label: `Replied (${counts.replied})` },
+                  { key: 'approved', label: `Approved (${counts.approved})` },
+                  { key: 'closed', label: `Closed (${counts.closed})` },
+                ].map((f) => (
+                  <button
+                    key={f.key}
+                    type="button"
+                    className={`segmented-btn ${statusFilter === f.key ? 'active' : ''}`}
+                    style={{ padding: '6px 11px', fontSize: 12 }}
+                    onClick={() => setStatusFilter(f.key)}
                   >
-                    {t.message}
-                  </div>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Signed in as {user?.discordUsername ? `@${user.discordUsername}` : userEmail || user?.email}
+              </span>
+            </div>
 
-                  {t.status === 'approved' && (
-                    revealedCreds[t.id]?.grantedPassword ? (
+            {error && <div className="error-banner" style={{ marginBottom: 14 }}>{error}</div>}
+
+            {loading && tickets.length === 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div className="skeleton-line" style={{ width: '100%', height: 96 }} />
+                <div className="skeleton-line" style={{ width: '100%', height: 96 }} />
+              </div>
+            ) : visibleTickets.length === 0 ? (
+              <div className="empty-box">
+                {tickets.length === 0
+                  ? 'You have not submitted any tickets yet. Click New Ticket to request access or contact support.'
+                  : `No ${statusFilter} tickets found.`}
+              </div>
+            ) : (
+              <div className="campaign-list" style={{ gap: 16 }}>
+                {visibleTickets.map((t) => {
+                  const userLabel = user?.discordUsername
+                    ? `@${user.discordUsername}`
+                    : user?.name || t.email;
+                  const thread =
+                    Array.isArray(t.messages) && t.messages.length > 0
+                      ? t.messages
+                      : [
+                          {
+                            id: `${t.id}-init`,
+                            author: userLabel,
+                            avatar: user?.avatar || '',
+                            role: 'user',
+                            content: t.message,
+                            timestamp: t.createdAt,
+                          },
+                          ...(t.adminReply
+                            ? [
+                                {
+                                  id: `${t.id}-reply`,
+                                  author: 'Owlcast Admin',
+                                  avatar: '',
+                                  role: 'admin',
+                                  content: t.adminReply,
+                                  timestamp: t.updatedAt || t.createdAt,
+                                },
+                              ]
+                            : []),
+                        ];
+                  const isClosed = t.status === 'closed';
+                  const draft = replyDrafts[t.id] || '';
+                  const isSending = sendingId === t.id;
+
+                  return (
+                    <div
+                      key={t.id}
+                      style={{
+                        borderRadius: 14,
+                        background: '#11141c',
+                        border: '1px solid #252b39',
+                        overflow: 'hidden',
+                        display: 'flex',
+                        flexDirection: 'column',
+                      }}
+                    >
+                      {/* Ticket Header */}
                       <div
                         style={{
-                          padding: '14px 16px',
-                          borderRadius: 10,
-                          background: 'rgba(34, 197, 94, 0.09)',
-                          border: '1px solid rgba(34, 197, 94, 0.35)',
+                          padding: '14px 18px',
+                          background: '#171b26',
+                          borderBottom: '1px solid #252b39',
                           display: 'flex',
-                          alignItems: 'center',
                           justifyContent: 'space-between',
-                          gap: 12,
+                          alignItems: 'center',
                           flexWrap: 'wrap',
+                          gap: 10,
                         }}
                       >
-                        <div style={{ fontSize: 13 }}>
-                          <div style={{ fontWeight: 700, color: '#4ade80', marginBottom: 4 }}>
-                            Access Approved — Your Login Credentials
-                          </div>
-                          <div className="mono">Email: {t.email}</div>
-                          <div className="mono">Password: {revealedCreds[t.id].grantedPassword}</div>
-                        </div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() => copyCreds(revealedCreds[t.id])}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
+                            {t.id}
+                          </span>
+                          <span className="pill-tag" style={{ marginBottom: 0, fontSize: 11 }}>
+                            {t.category === 'support' ? 'Support' : 'Ask Access'}
+                          </span>
+                          <span
+                            className={`status-dot ${
+                              t.status === 'approved'
+                                ? 'status-active'
+                                : t.status === 'open' || t.status === 'replied'
+                                  ? 'status-paused'
+                                  : 'status-idle'
+                            }`}
                           >
-                            {copiedId === t.id ? <Check size={13} color="#4ade80" /> : <Copy size={13} />}
-                            {copiedId === t.id ? 'Copied' : 'Copy'}
-                          </button>
+                            {t.status.toUpperCase()}
+                          </span>
+                          <strong style={{ fontSize: 15, color: 'var(--text-primary)' }}>{t.subject}</strong>
+                        </div>
+                        <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {new Date(t.createdAt).toLocaleString()}
+                        </span>
+                      </div>
+
+                      {/* Approved Access Banner */}
+                      {t.status === 'approved' && (
+                        <div
+                          style={{
+                            margin: '14px 18px 0',
+                            padding: '14px 16px',
+                            borderRadius: 10,
+                            background: 'rgba(54, 201, 143, 0.08)',
+                            border: '1px solid rgba(54, 201, 143, 0.3)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 12,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ fontSize: 13.5 }}>
+                            <div style={{ fontWeight: 700, color: 'var(--accent-green)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                              <CheckCircle2 size={15} />
+                              Access Approved — Ready to Use
+                            </div>
+                            <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+                              Plan:{' '}
+                              <strong style={{ color: 'var(--text-primary)' }}>
+                                {t.approvedPlan === 'PREMIUM' ? 'Premium' : 'Standard'}
+                              </strong>
+                              {' · '}Duration:{' '}
+                              <strong style={{ color: 'var(--text-primary)' }}>
+                                {t.approvedDays > 0 ? `${t.approvedDays} days` : 'Lifetime'}
+                              </strong>
+                              {' · '}Daily Limit:{' '}
+                              <strong style={{ color: 'var(--text-primary)' }}>
+                                {t.approvedLimit > 0 ? `${t.approvedLimit}/day` : 'Unlimited'}
+                              </strong>
+                            </div>
+                            <div style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                              Your Discord account is unlocked—no password needed. Open your Dashboard directly.
+                            </div>
+                          </div>
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            onClick={() => onNavigate('login')}
+                            onClick={() => onNavigate('dashboard')}
                           >
-                            Go to Login
+                            Open Dashboard
                             <ArrowRight size={13} />
                           </button>
                         </div>
-                      </div>
-                    ) : t.adminReply?.includes('[Lookup with Ticket ID to reveal]') ? (
+                      )}
+
+                      {/* Conversation Thread */}
                       <div
                         style={{
-                          padding: '12px 14px',
-                          borderRadius: 10,
-                          background: 'rgba(34, 197, 94, 0.08)',
-                          border: '1px solid rgba(34, 197, 94, 0.3)',
+                          padding: '16px 18px',
                           display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          flexWrap: 'wrap',
+                          flexDirection: 'column',
+                          gap: 14,
+                          maxHeight: 320,
+                          overflowY: 'auto',
                         }}
                       >
-                        <span style={{ fontSize: 13, color: '#86efac', fontWeight: 600 }}>
-                          Access approved! Reveal your generated login password or go to Login.
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={revealingId === t.id}
-                          onClick={() => handleRevealCreds(t)}
-                        >
-                          <KeyRound size={13} />
-                          {revealingId === t.id ? 'Revealing…' : 'Reveal Credentials'}
-                        </button>
+                        {thread.map((msg) => {
+                          const isAdminMsg = msg.role === 'admin';
+                          const avatarSrc = msg.avatar || (!isAdminMsg ? user?.avatar : '');
+                          const initials = (msg.author || '?').replace(/^@/, '').slice(0, 2).toUpperCase();
+                          return (
+                            <div key={msg.id} style={{ display: 'flex', gap: 11, alignItems: 'flex-start' }}>
+                              {avatarSrc ? (
+                                <img
+                                  src={avatarSrc}
+                                  alt={msg.author}
+                                  style={{
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: '50%',
+                                    objectFit: 'cover',
+                                    flexShrink: 0,
+                                    border: isAdminMsg ? '1.5px solid #5865F2' : '1px solid #2b3140',
+                                  }}
+                                />
+                              ) : (
+                                <div
+                                  style={{
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: '50%',
+                                    background: isAdminMsg ? '#5865F2' : '#252b39',
+                                    color: '#ffffff',
+                                    fontSize: 11.5,
+                                    fontWeight: 700,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {initials}
+                                </div>
+                              )}
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                  <span style={{ fontWeight: 600, fontSize: 13.5, color: isAdminMsg ? '#93c5fd' : 'var(--text-primary)' }}>
+                                    {msg.author}
+                                  </span>
+                                  <span
+                                    style={{
+                                      fontSize: 10,
+                                      fontWeight: 700,
+                                      padding: '1px 6px',
+                                      borderRadius: 4,
+                                      background: isAdminMsg ? '#5865F2' : '#252b39',
+                                      color: isAdminMsg ? '#ffffff' : '#a0a8b8',
+                                    }}
+                                  >
+                                    {isAdminMsg ? 'ADMIN' : 'YOU'}
+                                  </span>
+                                  <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                                    {new Date(msg.timestamp).toLocaleString()}
+                                  </span>
+                                </div>
+                                <div
+                                  style={{
+                                    marginTop: 4,
+                                    fontSize: 13.5,
+                                    color: '#dcdfe6',
+                                    lineHeight: 1.55,
+                                    whiteSpace: 'pre-wrap',
+                                    wordBreak: 'break-word',
+                                  }}
+                                >
+                                  {msg.content}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    ) : null
-                  )}
 
-                  {t.adminReply ? (
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        background: 'rgba(59, 130, 246, 0.08)',
-                        border: '1px solid rgba(59, 130, 246, 0.25)',
-                        fontSize: 13,
-                        color: '#bfdbfe',
-                        whiteSpace: 'pre-wrap',
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      <strong>Admin Reply:</strong>
-                      <div style={{ marginTop: 4 }}>{t.adminReply}</div>
+                      {/* Reply Input or Closed Notice */}
+                      {isClosed ? (
+                        <div
+                          style={{
+                            padding: '11px 18px',
+                            background: '#0d1017',
+                            borderTop: '1px solid #202534',
+                            fontSize: 12.5,
+                            color: 'var(--text-muted)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <Lock size={13} />
+                          This ticket is closed and cannot receive new replies. Open a new ticket if you need further help.
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            padding: '12px 16px',
+                            background: '#0d1017',
+                            borderTop: '1px solid #202534',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                          }}
+                        >
+                          <MessageSquare size={15} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+                          <input
+                            type="text"
+                            className="input"
+                            placeholder="Write a reply to support…"
+                            value={draft}
+                            disabled={isSending}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault();
+                                handleClientReply(t);
+                              }
+                            }}
+                            style={{ flex: 1, padding: '8px 12px', fontSize: 13.5 }}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={isSending || !draft.trim()}
+                            onClick={() => handleClientReply(t)}
+                          >
+                            <Send size={13} />
+                            {isSending ? 'Sending…' : 'Send'}
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  ) : (
-                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      Waiting for admin review…
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </main>
-
-      <footer className="footer">© {new Date().getFullYear()} Owlcast. All rights reserved.</footer>
 
       {showNewModal && (
         <TicketModal
-          defaultEmail={email}
-          onClose={() => {
-            setShowNewModal(false);
-            const saved = safeGet('owlcast_ticket_email');
-            if (saved) {
-              setInputEmail(saved);
-              setEmail(saved);
-              fetchTickets(saved);
+          defaultEmail={user?.email || userEmail}
+          onCreated={(newTicket) => {
+            if (newTicket) {
+              setTickets((prev) => [newTicket, ...prev.filter((x) => x.id !== newTicket.id)]);
+            }
+            if (isAuthenticated) {
+              fetchMyTickets(true);
             }
           }}
+          onClose={() => setShowNewModal(false)}
         />
       )}
     </div>

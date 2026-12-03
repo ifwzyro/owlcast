@@ -430,6 +430,8 @@ type TicketMessage struct {
 
 type Ticket struct {
 	ID              string          `json:"id"`
+	UserID          string          `json:"userId,omitempty"`
+	DiscordID       string          `json:"discordId,omitempty"`
 	Email           string          `json:"email"`
 	Subject         string          `json:"subject"`
 	Category        string          `json:"category"` // "access" | "support"
@@ -437,6 +439,11 @@ type Ticket struct {
 	Status          string          `json:"status"` // "open" | "replied" | "approved" | "closed"
 	AdminReply      string          `json:"adminReply,omitempty"`
 	GrantedPassword string          `json:"grantedPassword,omitempty"`
+	ApprovedPlan    string          `json:"approvedPlan,omitempty"`
+	ApprovedDays    int             `json:"approvedDays,omitempty"`
+	ApprovedLimit   int             `json:"approvedLimit,omitempty"`
+	UnreadByAdmin   bool            `json:"unreadByAdmin,omitempty"`
+	UnreadByUser    bool            `json:"unreadByUser,omitempty"`
 	Messages        []TicketMessage `json:"messages,omitempty"`
 	CreatedAt       string          `json:"createdAt"`
 	UpdatedAt       string          `json:"updatedAt"`
@@ -3999,6 +4006,36 @@ func (s *Server) handleDashboard(w http.ResponseWriter, _ *http.Request, user *U
 	})
 }
 
+func ticketBelongsToUser(t Ticket, user *User) bool {
+	if user == nil {
+		return false
+	}
+	if t.UserID != "" && t.UserID == user.ID {
+		return true
+	}
+	if user.DiscordID != "" && t.DiscordID != "" && t.DiscordID == user.DiscordID {
+		return true
+	}
+	return t.Email != "" && strings.EqualFold(t.Email, user.Email)
+}
+
+func redactTicketForClient(t Ticket) Ticket {
+	redacted := t
+	redacted.GrantedPassword = ""
+	if strings.Contains(redacted.AdminReply, "Password:") {
+		var cleanLines []string
+		for _, line := range strings.Split(redacted.AdminReply, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "Password:") {
+				cleanLines = append(cleanLines, "Password: [Legacy credential hidden]")
+			} else {
+				cleanLines = append(cleanLines, line)
+			}
+		}
+		redacted.AdminReply = strings.Join(cleanLines, "\n")
+	}
+	return redacted
+}
+
 func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
@@ -4014,51 +4051,94 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+
+	authUser, isAuthed := s.authenticate(r)
 	email := strings.ToLower(strings.TrimSpace(body.Email))
+	if isAuthed && authUser != nil {
+		email = strings.ToLower(strings.TrimSpace(authUser.Email))
+	}
 	subject := strings.TrimSpace(body.Subject)
 	message := strings.TrimSpace(body.Message)
 	category := strings.TrimSpace(body.Category)
 	if category != "support" {
 		category = "access"
 	}
-	if !emailRegex.MatchString(email) {
+	if !isAuthed && !emailRegex.MatchString(email) {
 		writeError(w, http.StatusBadRequest, "Please enter a valid email address.")
 		return
 	}
-	if subject == "" {
-		writeError(w, http.StatusBadRequest, "Subject is required.")
+	if subject == "" || len(subject) > 160 {
+		writeError(w, http.StatusBadRequest, "Subject is required (max 160 characters).")
 		return
 	}
-	if message == "" {
-		writeError(w, http.StatusBadRequest, "Please enter a message explaining your request.")
+	if message == "" || len(message) > 2500 {
+		writeError(w, http.StatusBadRequest, "Please enter a message (max 2500 characters).")
 		return
 	}
 
-	nowStr := time.Now().UTC().Format(time.RFC3339)
+	now := time.Now().UTC()
+	nowStr := now.Format(time.RFC3339)
 	ticket := Ticket{
-		ID:        "TCK-" + strings.ToUpper(NewID()[:6]),
-		Email:     email,
-		Subject:   subject,
-		Category:  category,
-		Message:   message,
-		Status:    "open",
-		CreatedAt: nowStr,
-		UpdatedAt: nowStr,
+		ID:            "TCK-" + strings.ToUpper(NewID()[:6]),
+		Email:         email,
+		Subject:       subject,
+		Category:      category,
+		Message:       message,
+		Status:        "open",
+		UnreadByAdmin: true,
+		CreatedAt:     nowStr,
+		UpdatedAt:     nowStr,
 	}
+	if isAuthed && authUser != nil {
+		ticket.UserID = authUser.ID
+		ticket.DiscordID = authUser.DiscordID
+	}
+
+	var dupErr string
 	_ = s.store.Update(func(db *Database) {
 		author := email
 		avatar := ""
-		for i := range db.Users {
-			if strings.EqualFold(db.Users[i].Email, email) {
-				if db.Users[i].DiscordUsername != "" {
-					author = "@" + db.Users[i].DiscordUsername
-				} else if db.Users[i].Name != "" {
-					author = db.Users[i].Name
+		if isAuthed && authUser != nil {
+			if authUser.DiscordUsername != "" {
+				author = "@" + authUser.DiscordUsername
+			} else if authUser.Name != "" {
+				author = authUser.Name
+			}
+			avatar = authUser.Avatar
+		} else {
+			for i := range db.Users {
+				if strings.EqualFold(db.Users[i].Email, email) {
+					ticket.UserID = db.Users[i].ID
+					ticket.DiscordID = db.Users[i].DiscordID
+					if db.Users[i].DiscordUsername != "" {
+						author = "@" + db.Users[i].DiscordUsername
+					} else if db.Users[i].Name != "" {
+						author = db.Users[i].Name
+					}
+					avatar = db.Users[i].Avatar
+					break
 				}
-				avatar = db.Users[i].Avatar
-				break
 			}
 		}
+
+		for _, existing := range db.Tickets {
+			sameOwner := (isAuthed && authUser != nil && ticketBelongsToUser(existing, authUser)) ||
+				(email != "" && strings.EqualFold(existing.Email, email))
+			if !sameOwner {
+				continue
+			}
+			if category == "access" && existing.Category == "access" && existing.Status == "open" {
+				dupErr = "You already have an open Access Request ticket (" + existing.ID + "). Open it in My Tickets to add details."
+				return
+			}
+			if strings.EqualFold(existing.Subject, subject) && strings.EqualFold(existing.Message, message) {
+				if ts, err := time.Parse(time.RFC3339, existing.CreatedAt); err == nil && now.Sub(ts) < 60*time.Second {
+					dupErr = "Duplicate ticket submission detected. Please check My Tickets."
+					return
+				}
+			}
+		}
+
 		ticket.Messages = []TicketMessage{
 			{
 				ID:        NewID(),
@@ -4071,7 +4151,140 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		}
 		db.Tickets = append([]Ticket{ticket}, db.Tickets...)
 	})
-	writeJSON(w, http.StatusCreated, map[string]any{"ticket": ticket})
+	if dupErr != "" {
+		writeError(w, http.StatusConflict, dupErr)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ticket": redactTicketForClient(ticket)})
+}
+
+func (s *Server) handleMyTickets(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var list []Ticket
+	s.store.Read(func(db Database) {
+		for _, t := range db.Tickets {
+			if ticketBelongsToUser(t, user) {
+				list = append(list, redactTicketForClient(t))
+			}
+		}
+	})
+	if list == nil {
+		list = []Ticket{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tickets": list})
+}
+
+func (s *Server) handleMyTicketByID(w http.ResponseWriter, r *http.Request, user *User) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/my/tickets/")
+	if !strings.HasSuffix(rest, "/reply") || r.Method != http.MethodPost {
+		writeError(w, http.StatusNotFound, "Not found")
+		return
+	}
+	id := strings.TrimSuffix(rest, "/reply")
+	var body struct {
+		Message string `json:"message"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	msg := strings.TrimSpace(body.Message)
+	if msg == "" || len(msg) > 2500 {
+		writeError(w, http.StatusBadRequest, "Reply message is required (max 2500 characters).")
+		return
+	}
+
+	var updated *Ticket
+	var statusCode int
+	var errMsg string
+
+	_ = s.store.Update(func(db *Database) {
+		tIdx := -1
+		for i := range db.Tickets {
+			if db.Tickets[i].ID == id {
+				tIdx = i
+				break
+			}
+		}
+		if tIdx == -1 {
+			statusCode = http.StatusNotFound
+			errMsg = "Ticket not found."
+			return
+		}
+		t := &db.Tickets[tIdx]
+		if !ticketBelongsToUser(*t, user) {
+			statusCode = http.StatusForbidden
+			errMsg = "You do not have permission to access this ticket."
+			return
+		}
+		if t.Status == "closed" {
+			statusCode = http.StatusBadRequest
+			errMsg = "This ticket is closed and cannot receive new replies."
+			return
+		}
+
+		nowStr := time.Now().UTC().Format(time.RFC3339)
+		author := user.Email
+		if user.DiscordUsername != "" {
+			author = "@" + user.DiscordUsername
+		} else if user.Name != "" {
+			author = user.Name
+		}
+		if len(t.Messages) == 0 && t.Message != "" {
+			t.Messages = append(t.Messages, TicketMessage{
+				ID:        NewID(),
+				Author:    author,
+				Avatar:    user.Avatar,
+				Role:      "user",
+				Content:   t.Message,
+				Timestamp: t.CreatedAt,
+			})
+			if t.AdminReply != "" {
+				t.Messages = append(t.Messages, TicketMessage{
+					ID:        NewID(),
+					Author:    "Owlcast Admin",
+					Role:      "admin",
+					Content:   t.AdminReply,
+					Timestamp: t.UpdatedAt,
+				})
+			}
+		}
+		t.Messages = append(t.Messages, TicketMessage{
+			ID:        NewID(),
+			Author:    author,
+			Avatar:    user.Avatar,
+			Role:      "user",
+			Content:   msg,
+			Timestamp: nowStr,
+		})
+		if t.UserID == "" {
+			t.UserID = user.ID
+		}
+		if t.DiscordID == "" && user.DiscordID != "" {
+			t.DiscordID = user.DiscordID
+		}
+		if t.Status == "replied" {
+			t.Status = "open"
+		}
+		t.UnreadByAdmin = true
+		t.UnreadByUser = false
+		t.UpdatedAt = nowStr
+
+		tCopy := redactTicketForClient(*t)
+		updated = &tCopy
+	})
+
+	if errMsg != "" {
+		if statusCode == 0 {
+			statusCode = http.StatusBadRequest
+		}
+		writeError(w, statusCode, errMsg)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ticket": updated})
 }
 
 func (s *Server) handleLookupTicket(w http.ResponseWriter, r *http.Request) {
@@ -4089,7 +4302,7 @@ func (s *Server) handleLookupTicket(w http.ResponseWriter, r *http.Request) {
 	s.store.Read(func(db Database) {
 		for i := range db.Tickets {
 			if db.Tickets[i].ID == id && strings.EqualFold(db.Tickets[i].Email, email) {
-				tCopy := db.Tickets[i]
+				tCopy := redactTicketForClient(db.Tickets[i])
 				found = &tCopy
 				break
 			}
@@ -4102,34 +4315,24 @@ func (s *Server) handleLookupTicket(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ticket": found})
 }
 
-func (s *Server) handleListTicketsByEmail(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListTicketsByEmail(w http.ResponseWriter, r *http.Request, user *User) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("email")))
-	if !emailRegex.MatchString(email) {
-		writeError(w, http.StatusBadRequest, "Valid email is required.")
+	if email == "" {
+		email = strings.ToLower(strings.TrimSpace(user.Email))
+	}
+	if user.Role != "admin" && !strings.EqualFold(email, user.Email) {
+		writeError(w, http.StatusForbidden, "You can only view your own tickets.")
 		return
 	}
 	var list []Ticket
 	s.store.Read(func(db Database) {
 		for _, t := range db.Tickets {
-			if strings.EqualFold(t.Email, email) {
-				redacted := t
-				redacted.GrantedPassword = ""
-				if strings.Contains(redacted.AdminReply, "Password:") {
-					var cleanLines []string
-					for _, line := range strings.Split(redacted.AdminReply, "\n") {
-						if strings.HasPrefix(strings.TrimSpace(line), "Password:") {
-							cleanLines = append(cleanLines, "Password: [Lookup with Ticket ID to reveal]")
-						} else {
-							cleanLines = append(cleanLines, line)
-						}
-					}
-					redacted.AdminReply = strings.Join(cleanLines, "\n")
-				}
-				list = append(list, redacted)
+			if ticketBelongsToUser(t, user) || (user.Role == "admin" && strings.EqualFold(t.Email, email)) {
+				list = append(list, redactTicketForClient(t))
 			}
 		}
 	})
@@ -4139,15 +4342,43 @@ func (s *Server) handleListTicketsByEmail(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"tickets": list})
 }
 
-func (s *Server) handleAdminTickets(w http.ResponseWriter, _ *http.Request, _ *User) {
+func (s *Server) handleAdminTickets(w http.ResponseWriter, r *http.Request, _ *User) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
 	var list []Ticket
+	stats := map[string]int{
+		"total":    0,
+		"open":     0,
+		"replied":  0,
+		"approved": 0,
+		"closed":   0,
+		"unread":   0,
+	}
 	s.store.Read(func(db Database) {
 		list = append(list, db.Tickets...)
+		for _, t := range db.Tickets {
+			stats["total"]++
+			switch t.Status {
+			case "open":
+				stats["open"]++
+			case "replied":
+				stats["replied"]++
+			case "approved":
+				stats["approved"]++
+			case "closed":
+				stats["closed"]++
+			}
+			if t.UnreadByAdmin {
+				stats["unread"]++
+			}
+		}
 	})
 	if list == nil {
 		list = []Ticket{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"tickets": list})
+	writeJSON(w, http.StatusOK, map[string]any{"tickets": list, "stats": stats})
 }
 
 func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, admin *User) {
@@ -4191,10 +4422,13 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 			}
 
 			switch body.Action {
+			case "mark_read":
+				t.UnreadByAdmin = false
+
 			case "reply":
 				replyMsg := strings.TrimSpace(body.Reply)
-				if replyMsg == "" {
-					errMsg = "Reply message cannot be empty."
+				if replyMsg == "" || len(replyMsg) > 2500 {
+					errMsg = "Reply message is required (max 2500 characters)."
 					return
 				}
 				t.AdminReply = replyMsg
@@ -4206,7 +4440,11 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					Content:   replyMsg,
 					Timestamp: nowStr,
 				})
-				t.Status = "replied"
+				if t.Status != "approved" {
+					t.Status = "replied"
+				}
+				t.UnreadByUser = true
+				t.UnreadByAdmin = false
 				t.UpdatedAt = nowStr
 
 			case "close":
@@ -4223,18 +4461,45 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					})
 				}
 				t.Status = "closed"
+				t.UnreadByAdmin = false
+				t.UpdatedAt = nowStr
+
+			case "reopen":
+				replyMsg := strings.TrimSpace(body.Reply)
+				if replyMsg != "" {
+					t.AdminReply = replyMsg
+					t.Messages = append(t.Messages, TicketMessage{
+						ID:        NewID(),
+						Author:    adminName,
+						Avatar:    admin.Avatar,
+						Role:      "admin",
+						Content:   replyMsg,
+						Timestamp: nowStr,
+					})
+					t.UnreadByUser = true
+				}
+				t.Status = "open"
 				t.UpdatedAt = nowStr
 
 			case "grant_access":
+				if t.Status == "approved" {
+					errMsg = "This ticket has already been approved. Manage user plan changes in Users & Invites."
+					return
+				}
+				if body.DurationDays < 0 || body.DurationDays > 3650 {
+					errMsg = "Duration must be between 0 (Lifetime) and 3650 days."
+					return
+				}
+				if body.DailyLimit < 0 || body.DailyLimit > 1000000 {
+					errMsg = "Daily limit must be between 0 (Unlimited) and 1,000,000."
+					return
+				}
 				email := strings.ToLower(strings.TrimSpace(t.Email))
 				expiresAt := ""
 				if body.DurationDays > 0 {
 					expiresAt = time.Now().UTC().Add(time.Duration(body.DurationDays) * 24 * time.Hour).Format(time.RFC3339)
 				}
 				dailyLimit := body.DailyLimit
-				if dailyLimit < 0 {
-					dailyLimit = 0
-				}
 
 				plan := strings.ToUpper(strings.TrimSpace(body.Plan))
 				if plan != "PREMIUM" {
@@ -4242,7 +4507,9 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 				}
 				existingIdx := -1
 				for i := range db.Users {
-					if strings.EqualFold(db.Users[i].Email, email) {
+					if (t.UserID != "" && db.Users[i].ID == t.UserID) ||
+						(t.DiscordID != "" && db.Users[i].DiscordID == t.DiscordID) ||
+						(email != "" && strings.EqualFold(db.Users[i].Email, email)) {
 						existingIdx = i
 						break
 					}
@@ -4252,9 +4519,19 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					db.Users[existingIdx].ExpiresAt = expiresAt
 					db.Users[existingIdx].DailyLimit = dailyLimit
 					db.Users[existingIdx].Plan = plan
+					if t.UserID == "" {
+						t.UserID = db.Users[existingIdx].ID
+					}
+					if t.DiscordID == "" && db.Users[existingIdx].DiscordID != "" {
+						t.DiscordID = db.Users[existingIdx].DiscordID
+					}
 					pub := db.Users[existingIdx].Public()
 					invitedUser = &pub
 				} else {
+					if !emailRegex.MatchString(email) {
+						errMsg = "Ticket does not have a valid user email or Discord account."
+						return
+					}
 					local := strings.Split(email, "@")[0]
 					local = strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(local)
 					name := strings.Title(local) //nolint:staticcheck
@@ -4274,16 +4551,28 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 						CreatedAt:  nowStr,
 					}
 					db.Users = append(db.Users, created)
+					t.UserID = created.ID
 					pub := created.Public()
 					invitedUser = &pub
 				}
 
 				t.GrantedPassword = ""
+				t.ApprovedPlan = plan
+				t.ApprovedDays = body.DurationDays
+				t.ApprovedLimit = dailyLimit
 				note := strings.TrimSpace(body.Reply)
 				if note == "" {
 					note = "Access approved! Refresh or open your Dashboard using Login with Discord."
 				}
-				approvalMsg := fmt.Sprintf("%s\nPlan: %s", note, plan)
+				planLabel := "Standard"
+				if plan == "PREMIUM" {
+					planLabel = "Premium"
+				}
+				durLabel := "Lifetime"
+				if body.DurationDays > 0 {
+					durLabel = fmt.Sprintf("%d days", body.DurationDays)
+				}
+				approvalMsg := fmt.Sprintf("%s\nPlan: %s (%s)", note, planLabel, durLabel)
 				t.AdminReply = approvalMsg
 				t.Messages = append(t.Messages, TicketMessage{
 					ID:        NewID(),
@@ -4294,6 +4583,8 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					Timestamp: nowStr,
 				})
 				t.Status = "approved"
+				t.UnreadByUser = true
+				t.UnreadByAdmin = false
 				t.UpdatedAt = nowStr
 
 			default:
@@ -4432,10 +4723,12 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/admin/tickets", s.withAdmin(s.handleAdminTickets))
 	mux.HandleFunc("/api/admin/tickets/", s.withAdmin(s.handleAdminTicketByID))
 	mux.Handle("/api/tickets", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleCreateTicket)))
+	mux.HandleFunc("/api/my/tickets", s.withAuth(s.handleMyTickets))
+	mux.HandleFunc("/api/my/tickets/", s.withAuth(s.handleMyTicketByID))
 	mux.HandleFunc("/api/tickets/lookup", func(w http.ResponseWriter, r *http.Request) {
 		RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleLookupTicket)).ServeHTTP(w, r)
 	})
-	mux.Handle("/api/tickets/by-email", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleListTicketsByEmail)))
+	mux.Handle("/api/tickets/by-email", RateLimitMiddleware(s.authLimiter, s.withAuth(s.handleListTicketsByEmail)))
 	mux.HandleFunc("/api/accounts", s.withApproved(s.handleAccounts))
 	mux.HandleFunc("/api/accounts/", s.withApproved(s.handleAccountByID))
 	mux.HandleFunc("/api/campaigns", s.withApproved(s.handleCampaigns))

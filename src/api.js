@@ -82,6 +82,12 @@ export const api = {
     request(`/api/admin/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   createTicket: (payload) =>
     request('/api/tickets', { method: 'POST', body: JSON.stringify(payload) }),
+  getMyTickets: () => request('/api/my/tickets'),
+  replyMyTicket: (id, message) =>
+    request(`/api/my/tickets/${encodeURIComponent(id)}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
   lookupTicket: (id, email) =>
     request(`/api/tickets/lookup?id=${encodeURIComponent(id)}&email=${encodeURIComponent(email)}`),
   listTicketsByEmail: (email) =>

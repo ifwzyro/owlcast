@@ -79,6 +79,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketCategory, setTicketCategory] = useState('all'); // all | access | support
   const [ticketFilter, setTicketFilter] = useState('all'); // all | open | replied | approved | closed
+  const [ticketSort, setTicketSort] = useState('newest'); // newest | oldest | updated
+  const [ticketPage, setTicketPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
   const [focusedTicketId, setFocusedTicketId] = useState(null);
   const [replyText, setReplyText] = useState('');
@@ -287,6 +289,33 @@ export function AdminPanel({ activeTab = 'tickets' }) {
     }
   }
 
+  async function handleReopenTicket(ticket) {
+    setError('');
+    try {
+      await api.adminUpdateTicket(ticket.id, { action: 'reopen' });
+      loadAll();
+      showToast(`Reopened ${ticket.id}`);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleBulkReopen() {
+    if (selectedIds.length === 0) return;
+    setBulkBusy(true);
+    setError('');
+    try {
+      await Promise.all(selectedIds.map((id) => api.adminUpdateTicket(id, { action: 'reopen' })));
+      setSelectedIds([]);
+      loadAll();
+      showToast(`Reopened ${selectedIds.length} ticket(s)`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function handleDeleteTicket(ticket) {
     setError('');
     try {
@@ -425,23 +454,55 @@ export function AdminPanel({ activeTab = 'tickets' }) {
     showToast('Exported users CSV');
   }
 
-  const filteredTickets = tickets.filter((t) => {
-    if (ticketFilter !== 'all' && t.status !== ticketFilter) return false;
-    if (ticketCategory !== 'all' && t.category !== ticketCategory) return false;
-    const q = ticketSearch.trim().toLowerCase();
-    if (
-      q &&
-      !t.id.toLowerCase().includes(q) &&
-      !t.email.toLowerCase().includes(q) &&
-      !t.subject.toLowerCase().includes(q)
-    ) {
-      return false;
-    }
-    return true;
-  });
+  const ticketCounts = {
+    all: tickets.length,
+    open: tickets.filter((t) => t.status === 'open').length,
+    replied: tickets.filter((t) => t.status === 'replied').length,
+    approved: tickets.filter((t) => t.status === 'approved').length,
+    closed: tickets.filter((t) => t.status === 'closed').length,
+    unread: tickets.filter((t) => t.unreadByAdmin).length,
+  };
+
+  const filteredTickets = tickets
+    .filter((t) => {
+      if (ticketFilter !== 'all' && t.status !== ticketFilter) return false;
+      if (ticketCategory !== 'all' && t.category !== ticketCategory) return false;
+      const q = ticketSearch.trim().toLowerCase();
+      if (!q) return true;
+      const matched = users.find(
+        (u) =>
+          (t.userId && u.id === t.userId) ||
+          (t.discordId && u.discordId === t.discordId) ||
+          u.email?.toLowerCase() === t.email?.toLowerCase()
+      );
+      return (
+        t.id.toLowerCase().includes(q) ||
+        t.email.toLowerCase().includes(q) ||
+        t.subject.toLowerCase().includes(q) ||
+        (matched?.discordUsername && matched.discordUsername.toLowerCase().includes(q)) ||
+        (matched?.name && matched.name.toLowerCase().includes(q))
+      );
+    })
+    .sort((a, b) => {
+      if (ticketSort === 'oldest') {
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      }
+      if (ticketSort === 'updated') {
+        return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
+      }
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+  const TICKETS_PER_PAGE = 12;
+  const totalTicketPages = Math.max(1, Math.ceil(filteredTickets.length / TICKETS_PER_PAGE));
+  const safeTicketPage = Math.min(ticketPage, totalTicketPages);
+  const pagedTickets = filteredTickets.slice(
+    (safeTicketPage - 1) * TICKETS_PER_PAGE,
+    safeTicketPage * TICKETS_PER_PAGE
+  );
 
   const activeTicket =
-    filteredTickets.find((t) => t.id === focusedTicketId) || filteredTickets[0] || null;
+    filteredTickets.find((t) => t.id === focusedTicketId) || pagedTickets[0] || null;
 
   const allVisibleSelected =
     filteredTickets.length > 0 && filteredTickets.every((t) => selectedIds.includes(t.id));
@@ -474,9 +535,9 @@ export function AdminPanel({ activeTab = 'tickets' }) {
             </span>
             <Ticket size={15} color="#60a5fa" />
           </div>
-          <div style={{ fontSize: 26, fontWeight: 700 }}>{openTicketsCount}</div>
+          <div style={{ fontSize: 26, fontWeight: 700 }}>{ticketCounts.open}</div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-            {tickets.length} total ticket(s)
+            {ticketCounts.all} total · {ticketCounts.unread} unread
           </div>
         </div>
 
@@ -509,15 +570,13 @@ export function AdminPanel({ activeTab = 'tickets' }) {
         <div className="card" style={{ padding: '16px 20px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
             <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-              Session IP
+              Ticket Statuses
             </span>
-            <Lock size={15} color="#818cf8" />
+            <CheckCircle2 size={15} color="#36C98F" />
           </div>
-          <div className="mono" style={{ fontSize: 15, fontWeight: 700, marginTop: 6, color: '#93c5fd' }}>
-            {adminIp || '—'}
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
-            altzyroop@gmail.com
+          <div style={{ fontSize: 26, fontWeight: 700 }}>{ticketCounts.approved}</div>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+            Approved · {ticketCounts.replied} Replied · {ticketCounts.closed} Closed
           </div>
         </div>
       </section>
@@ -581,9 +640,12 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                 <input
                   type="text"
                   className="input"
-                  placeholder="Search ID, email, subject…"
+                  placeholder="Search ID, email, @user, subject…"
                   value={ticketSearch}
-                  onChange={(e) => setTicketSearch(e.target.value)}
+                  onChange={(e) => {
+                    setTicketSearch(e.target.value);
+                    setTicketPage(1);
+                  }}
                   style={{ paddingLeft: 30, paddingTop: 7, paddingBottom: 7, width: 220 }}
                 />
               </div>
@@ -592,28 +654,48 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                 className="select"
                 style={{ width: 'auto', padding: '7px 10px', fontSize: 12.5 }}
                 value={ticketCategory}
-                onChange={(e) => setTicketCategory(e.target.value)}
+                onChange={(e) => {
+                  setTicketCategory(e.target.value);
+                  setTicketPage(1);
+                }}
               >
                 <option value="all">All Types</option>
                 <option value="access">Ask Access</option>
                 <option value="support">Support</option>
               </select>
+
+              <select
+                className="select"
+                style={{ width: 'auto', padding: '7px 10px', fontSize: 12.5 }}
+                value={ticketSort}
+                onChange={(e) => {
+                  setTicketSort(e.target.value);
+                  setTicketPage(1);
+                }}
+              >
+                <option value="newest">Newest</option>
+                <option value="oldest">Oldest</option>
+                <option value="updated">Recently Updated</option>
+              </select>
             </div>
 
             <div className="segmented" style={{ width: 'auto' }}>
               {[
-                { k: 'all', label: `All (${tickets.length})` },
-                { k: 'open', label: `Open (${openTicketsCount})` },
-                { k: 'replied', label: 'Replied' },
-                { k: 'approved', label: 'Approved' },
-                { k: 'closed', label: 'Closed' },
+                { k: 'all', label: `All (${ticketCounts.all})` },
+                { k: 'open', label: `Open (${ticketCounts.open})` },
+                { k: 'replied', label: `Replied (${ticketCounts.replied})` },
+                { k: 'approved', label: `Approved (${ticketCounts.approved})` },
+                { k: 'closed', label: `Closed (${ticketCounts.closed})` },
               ].map((f) => (
                 <button
                   key={f.k}
                   type="button"
                   className={`segmented-btn ${ticketFilter === f.k ? 'active' : ''}`}
                   style={{ padding: '5px 10px', fontSize: 12 }}
-                  onClick={() => setTicketFilter(f.k)}
+                  onClick={() => {
+                    setTicketFilter(f.k);
+                    setTicketPage(1);
+                  }}
                 >
                   {f.label}
                 </button>
@@ -651,7 +733,15 @@ export function AdminPanel({ activeTab = 'tickets' }) {
             </label>
 
             {selectedIds.length > 0 && (
-              <div style={{ display: 'flex', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={bulkBusy}
+                  onClick={handleBulkReopen}
+                >
+                  <RefreshCw size={13} /> Reopen Selected
+                </button>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -692,100 +782,144 @@ export function AdminPanel({ activeTab = 'tickets' }) {
               }}
             >
               {/* Left Queue */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
-                  maxHeight: 540,
-                  overflowY: 'auto',
-                  paddingRight: 2,
-                }}
-              >
-                {filteredTickets.map((t) => {
-                  const isFocused = activeTicket?.id === t.id;
-                  const isChecked = selectedIds.includes(t.id);
-                  return (
-                    <div
-                      key={t.id}
-                      onClick={() => {
-                        setFocusedTicketId(t.id);
-                        setReplyText('');
-                        setShowQuickReplies(false);
-                      }}
-                      style={{
-                        padding: '12px 13px',
-                        borderRadius: 10,
-                        cursor: 'pointer',
-                        background: isFocused ? 'rgba(59, 130, 246, 0.1)' : '#141419',
-                        border: isFocused
-                          ? '1px solid rgba(59, 130, 246, 0.5)'
-                          : '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: 10,
-                        transition: 'border-color 0.15s ease',
-                      }}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={() => toggleSelect(t.id)}
-                        style={{ marginTop: 4 }}
-                      />
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                          <span className="mono" style={{ fontSize: 11.5, color: '#93c5fd', fontWeight: 600 }}>
-                            {t.id}
-                          </span>
-                          <span
-                            className={`status-dot ${
-                              t.status === 'approved'
-                                ? 'status-active'
-                                : t.status === 'open'
-                                  ? 'status-paused'
-                                  : 'status-idle'
-                            }`}
-                            style={{ fontSize: 10.5 }}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                    maxHeight: 540,
+                    overflowY: 'auto',
+                    paddingRight: 2,
+                  }}
+                >
+                  {pagedTickets.map((t) => {
+                    const isFocused = activeTicket?.id === t.id;
+                    const isChecked = selectedIds.includes(t.id);
+                    const qUser = users.find(
+                      (u) =>
+                        (t.userId && u.id === t.userId) ||
+                        (t.discordId && u.discordId === t.discordId) ||
+                        u.email?.toLowerCase() === t.email?.toLowerCase()
+                    );
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => {
+                          setFocusedTicketId(t.id);
+                          setReplyText('');
+                          setShowQuickReplies(false);
+                          if (t.unreadByAdmin) {
+                            api.adminUpdateTicket(t.id, { action: 'mark_read' }).then(loadAll).catch(() => {});
+                          }
+                        }}
+                        style={{
+                          padding: '12px 13px',
+                          borderRadius: 10,
+                          cursor: 'pointer',
+                          background: isFocused ? 'rgba(76, 131, 245, 0.12)' : '#141419',
+                          border: isFocused
+                            ? '1px solid rgba(76, 131, 245, 0.55)'
+                            : '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          alignItems: 'flex-start',
+                          gap: 10,
+                          transition: 'border-color 0.15s ease',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => toggleSelect(t.id)}
+                          style={{ marginTop: 4 }}
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                            <span className="mono" style={{ fontSize: 11.5, color: '#93c5fd', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              {t.unreadByAdmin && (
+                                <span
+                                  title="Unread user message"
+                                  style={{ width: 7, height: 7, borderRadius: '50%', background: 'var(--accent-blue)', display: 'inline-block' }}
+                                />
+                              )}
+                              {t.id}
+                            </span>
+                            <span
+                              className={`status-dot ${
+                                t.status === 'approved'
+                                  ? 'status-active'
+                                  : t.status === 'open' || t.status === 'replied'
+                                    ? 'status-paused'
+                                    : 'status-idle'
+                              }`}
+                              style={{ fontSize: 10.5 }}
+                            >
+                              {t.status.toUpperCase()}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              fontWeight: 600,
+                              fontSize: 13.5,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
                           >
-                            {t.status.toUpperCase()}
-                          </span>
-                        </div>
-                        <div
-                          style={{
-                            fontWeight: 600,
-                            fontSize: 13.5,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {t.subject}
-                        </div>
-                        <div
-                          className="mono"
-                          style={{
-                            fontSize: 11.5,
-                            color: 'var(--text-muted)',
-                            marginTop: 2,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {t.email}
+                            {t.subject}
+                          </div>
+                          <div
+                            className="mono"
+                            style={{
+                              fontSize: 11.5,
+                              color: 'var(--text-muted)',
+                              marginTop: 2,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {qUser?.discordUsername ? `@${qUser.discordUsername} · ` : ''}{t.email}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+
+                {totalTicketPages > 1 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={safeTicketPage <= 1}
+                      onClick={() => setTicketPage((p) => Math.max(1, p - 1))}
+                    >
+                      Prev
+                    </button>
+                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Page {safeTicketPage} / {totalTicketPages}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={safeTicketPage >= totalTicketPages}
+                      onClick={() => setTicketPage((p) => Math.min(totalTicketPages, p + 1))}
+                    >
+                      Next
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Right Active Ticket Inspector — Discord Chat Style */}
               {activeTicket && (() => {
                 const matchedUser = users.find(
-                  (u) => u.email?.toLowerCase() === activeTicket.email?.toLowerCase()
+                  (u) =>
+                    (activeTicket.userId && u.id === activeTicket.userId) ||
+                    (activeTicket.discordId && u.discordId === activeTicket.discordId) ||
+                    u.email?.toLowerCase() === activeTicket.email?.toLowerCase()
                 );
                 const userLabel = matchedUser?.discordUsername
                   ? `@${matchedUser.discordUsername}`
@@ -905,7 +1039,15 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                       </div>
 
                       <div style={{ display: 'flex', gap: 6 }}>
-                        {activeTicket.status !== 'closed' && (
+                        {activeTicket.status === 'closed' ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleReopenTicket(activeTicket)}
+                          >
+                            <RefreshCw size={13} /> Reopen
+                          </button>
+                        ) : (
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -1098,11 +1240,17 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
+                            disabled={activeTicket.status === 'approved'}
                             style={{ width: '100%', minHeight: 34 }}
                             onClick={() => handleGrantFromTicket(activeTicket)}
+                            title={
+                              activeTicket.status === 'approved'
+                                ? 'Already approved — manage plan changes in Users & Invites'
+                                : 'Approve access for this user'
+                            }
                           >
                             <CheckCircle2 size={13} />
-                            Approve Access
+                            {activeTicket.status === 'approved' ? 'Already Approved' : 'Approve Access'}
                           </button>
                         </div>
                       </div>

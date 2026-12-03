@@ -197,6 +197,7 @@ export function App() {
       <TicketsPage
         onNavigate={navigate}
         isAuthenticated={Boolean(user)}
+        user={user}
         userEmail={user?.email || ''}
       />
     );

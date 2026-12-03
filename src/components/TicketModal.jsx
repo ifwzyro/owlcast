@@ -6,6 +6,7 @@ export function TicketModal({
   defaultEmail = '',
   defaultCategory = 'access',
   defaultSubject = '',
+  onCreated,
   onClose,
 }) {
   const [tab, setTab] = useState('new'); // 'new' | 'status'
@@ -36,10 +37,15 @@ export function TicketModal({
     setLoading(true);
     try {
       const res = await api.createTicket({ email, subject, category, message });
-      localStorage.setItem('owlcast_ticket_email', res.ticket.email);
+      try {
+        localStorage.setItem('owlcast_ticket_email', res.ticket.email);
+      } catch {
+        // ignore storage errors
+      }
       setCreatedTicket(res.ticket);
       setLookupId(res.ticket.id);
       setLookupEmail(res.ticket.email);
+      onCreated?.(res.ticket);
     } catch (err) {
       setError(err.message);
     } finally {
