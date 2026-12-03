@@ -65,6 +65,15 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
               >
                 Changelog
               </button>
+              <a
+                href="https://discord.gg/pPADBjhCas"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nav-pill"
+                style={{ textDecoration: 'none' }}
+              >
+                Discord
+              </a>
             </nav>
           </div>
 
@@ -154,6 +163,16 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
               >
                 Changelog
               </button>
+              <a
+                href="https://discord.gg/pPADBjhCas"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nav-pill"
+                style={{ textDecoration: 'none' }}
+                onClick={() => setMobileMenuOpen(false)}
+              >
+                Discord Server
+              </a>
             </div>
             <div className="mobile-menu-actions">
               <button

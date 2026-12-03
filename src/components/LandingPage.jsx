@@ -966,6 +966,15 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           <button type="button" className="footer-link" onClick={() => onNavigate('terms')}>
             Terms of Service
           </button>
+          <a
+            href="https://discord.gg/pPADBjhCas"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="footer-link"
+            style={{ textDecoration: 'none' }}
+          >
+            Discord
+          </a>
           <button
             type="button"
             className="footer-link"

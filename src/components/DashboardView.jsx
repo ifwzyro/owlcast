@@ -470,6 +470,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               >
                 {t(lang, 'accountSafety')}
               </button>
+              <a
+                href="https://discord.gg/pPADBjhCas"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="nav-pill"
+                style={{ textDecoration: 'none' }}
+              >
+                Discord
+              </a>
             </nav>
           </div>
 
@@ -1630,6 +1639,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               >
                 Support
               </button>
+              <a
+                href="https://discord.gg/pPADBjhCas"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="footer-link"
+                style={{ textDecoration: 'none' }}
+              >
+                Discord
+              </a>
             </>
           )}
         </div>
