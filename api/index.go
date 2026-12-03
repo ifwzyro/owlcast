@@ -259,38 +259,42 @@ func NewID() string {
 
 // --- api\store.go ---
 type User struct {
-	ID           string `json:"id"`
-	Email        string `json:"email"`
-	Name         string `json:"name"`
-	Avatar       string `json:"avatar"`
-	PasswordHash string `json:"passwordHash,omitempty"`
-	Role         string `json:"role"`       // "admin" | "user"
-	BoundIP      string `json:"boundIp"`    // optional or auto-bound IP lock
-	Revoked      bool   `json:"revoked"`    // true if access revoked by admin
-	ExpiresAt    string `json:"expiresAt"`  // RFC3339 timestamp or empty for lifetime
-	DailyLimit   int    `json:"dailyLimit"` // 0 = unlimited
-	InvitedBy    string `json:"invitedBy"`  // admin email
-	Provider     string `json:"provider"`
-	Plan         string `json:"plan"`
-	Language     string `json:"language"`
-	CreatedAt    string `json:"createdAt"`
+	ID              string `json:"id"`
+	Email           string `json:"email"`
+	Name            string `json:"name"`
+	Avatar          string `json:"avatar"`
+	DiscordID       string `json:"discordId,omitempty"`
+	DiscordUsername string `json:"discordUsername,omitempty"`
+	PasswordHash    string `json:"passwordHash,omitempty"`
+	Role            string `json:"role"`       // "admin" | "user"
+	BoundIP         string `json:"boundIp"`    // optional or auto-bound IP lock
+	Revoked         bool   `json:"revoked"`    // true if access revoked by admin
+	ExpiresAt       string `json:"expiresAt"`  // RFC3339 timestamp or empty for lifetime
+	DailyLimit      int    `json:"dailyLimit"` // 0 = unlimited
+	InvitedBy       string `json:"invitedBy"`  // admin email
+	Provider        string `json:"provider"`
+	Plan            string `json:"plan"`
+	Language        string `json:"language"`
+	CreatedAt       string `json:"createdAt"`
 }
 
 type PublicUser struct {
-	ID        string `json:"id"`
-	Email     string `json:"email"`
-	Name      string `json:"name"`
-	Avatar    string `json:"avatar"`
-	Role       string `json:"role"`
-	BoundIP    string `json:"boundIp"`
-	Revoked    bool   `json:"revoked"`
-	ExpiresAt  string `json:"expiresAt"`
-	DailyLimit int    `json:"dailyLimit"`
-	InvitedBy  string `json:"invitedBy"`
-	Provider  string `json:"provider"`
-	Plan      string `json:"plan"`
-	Language  string `json:"language"`
-	CreatedAt string `json:"createdAt"`
+	ID              string `json:"id"`
+	Email           string `json:"email"`
+	Name            string `json:"name"`
+	Avatar          string `json:"avatar"`
+	DiscordID       string `json:"discordId,omitempty"`
+	DiscordUsername string `json:"discordUsername,omitempty"`
+	Role            string `json:"role"`
+	BoundIP         string `json:"boundIp"`
+	Revoked         bool   `json:"revoked"`
+	ExpiresAt       string `json:"expiresAt"`
+	DailyLimit      int    `json:"dailyLimit"`
+	InvitedBy       string `json:"invitedBy"`
+	Provider        string `json:"provider"`
+	Plan            string `json:"plan"`
+	Language        string `json:"language"`
+	CreatedAt       string `json:"createdAt"`
 }
 
 func (u User) Public() PublicUser {
@@ -299,20 +303,22 @@ func (u User) Public() PublicUser {
 		role = "user"
 	}
 	return PublicUser{
-		ID:        u.ID,
-		Email:     u.Email,
-		Name:      u.Name,
-		Avatar:    u.Avatar,
-		Role:       role,
-		BoundIP:    u.BoundIP,
-		Revoked:    u.Revoked,
-		ExpiresAt:  u.ExpiresAt,
-		DailyLimit: u.DailyLimit,
-		InvitedBy:  u.InvitedBy,
-		Provider:  u.Provider,
-		Plan:      u.Plan,
-		Language:  u.Language,
-		CreatedAt: u.CreatedAt,
+		ID:              u.ID,
+		Email:           u.Email,
+		Name:            u.Name,
+		Avatar:          u.Avatar,
+		DiscordID:       u.DiscordID,
+		DiscordUsername: u.DiscordUsername,
+		Role:            role,
+		BoundIP:         u.BoundIP,
+		Revoked:         u.Revoked,
+		ExpiresAt:       u.ExpiresAt,
+		DailyLimit:      u.DailyLimit,
+		InvitedBy:       u.InvitedBy,
+		Provider:        u.Provider,
+		Plan:            u.Plan,
+		Language:        u.Language,
+		CreatedAt:       u.CreatedAt,
 	}
 }
 
@@ -722,6 +728,36 @@ var defaultRESTProxies = []string{
 	"23.26.71.145:5628:mvfzhoqq:sokqnfo6wqos",
 	"104.239.107.47:5699:mvfzhoqq:sokqnfo6wqos",
 	"23.27.208.120:5830:mvfzhoqq:sokqnfo6wqos",
+	"45.38.107.97:6014:btwiqrfj:am7p27c8ke12",
+	"198.23.243.226:6361:btwiqrfj:am7p27c8ke12",
+	"38.154.185.97:6370:btwiqrfj:am7p27c8ke12",
+	"191.96.254.138:6185:btwiqrfj:am7p27c8ke12",
+	"198.46.161.42:5092:btwiqrfj:am7p27c8ke12",
+	"64.137.10.153:5803:btwiqrfj:am7p27c8ke12",
+	"104.164.49.38:7693:btwiqrfj:am7p27c8ke12",
+	"23.26.71.145:5628:btwiqrfj:am7p27c8ke12",
+	"104.239.107.47:5699:btwiqrfj:am7p27c8ke12",
+	"23.27.208.120:5830:btwiqrfj:am7p27c8ke12",
+	"45.38.107.97:6014:ovzqvsey:dyhj4u6f9lh3",
+	"198.23.243.226:6361:ovzqvsey:dyhj4u6f9lh3",
+	"38.154.185.97:6370:ovzqvsey:dyhj4u6f9lh3",
+	"191.96.254.138:6185:ovzqvsey:dyhj4u6f9lh3",
+	"198.46.161.42:5092:ovzqvsey:dyhj4u6f9lh3",
+	"64.137.10.153:5803:ovzqvsey:dyhj4u6f9lh3",
+	"104.164.49.38:7693:ovzqvsey:dyhj4u6f9lh3",
+	"23.26.71.145:5628:ovzqvsey:dyhj4u6f9lh3",
+	"104.239.107.47:5699:ovzqvsey:dyhj4u6f9lh3",
+	"23.27.208.120:5830:ovzqvsey:dyhj4u6f9lh3",
+	"45.38.107.97:6014:rieewaaq:zw1dwmm00dlk",
+	"198.23.243.226:6361:rieewaaq:zw1dwmm00dlk",
+	"38.154.185.97:6370:rieewaaq:zw1dwmm00dlk",
+	"191.96.254.138:6185:rieewaaq:zw1dwmm00dlk",
+	"198.46.161.42:5092:rieewaaq:zw1dwmm00dlk",
+	"64.137.10.153:5803:rieewaaq:zw1dwmm00dlk",
+	"104.164.49.38:7693:rieewaaq:zw1dwmm00dlk",
+	"23.26.71.145:5628:rieewaaq:zw1dwmm00dlk",
+	"104.239.107.47:5699:rieewaaq:zw1dwmm00dlk",
+	"23.27.208.120:5830:rieewaaq:zw1dwmm00dlk",
 }
 
 func parseRESTProxyURL(raw string) (*url.URL, error) {
@@ -2489,6 +2525,16 @@ func (s *Server) withAuth(handler func(http.ResponseWriter, *http.Request, *User
 	}
 }
 
+func (s *Server) withApproved(handler func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
+	return s.withAuth(func(w http.ResponseWriter, r *http.Request, user *User) {
+		if strings.EqualFold(user.Plan, "PENDING") && user.Role != "admin" {
+			writeError(w, http.StatusForbidden, "Your account is pending approval. Submit an Ask Access ticket first.")
+			return
+		}
+		handler(w, r, user)
+	})
+}
+
 func (s *Server) withAdmin(handler func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return s.withAuth(func(w http.ResponseWriter, r *http.Request, user *User) {
 		if !strings.EqualFold(user.Email, AdminEmail) || user.Role != "admin" {
@@ -2601,6 +2647,211 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		"token": tok,
 		"user":  matched.Public(),
 	})
+}
+
+func getDiscordOAuthConfig(r *http.Request) (clientID, clientSecret, redirectURI string) {
+	clientID = strings.TrimSpace(os.Getenv("DISCORD_CLIENT_ID"))
+	if clientID == "" {
+		clientID = "1577935890918146048"
+	}
+	clientSecret = strings.TrimSpace(os.Getenv("DISCORD_CLIENT_SECRET"))
+	if clientSecret == "" {
+		clientSecret = "XimQsc4A2bUP2flmbTiMOsklszgyC9ZI"
+	}
+	redirectURI = strings.TrimSpace(os.Getenv("DISCORD_REDIRECT_URI"))
+	if redirectURI == "" {
+		scheme := strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))
+		if scheme == "" {
+			if strings.HasPrefix(r.Host, "localhost") || strings.HasPrefix(r.Host, "127.0.0.1") {
+				scheme = "http"
+			} else {
+				scheme = "https"
+			}
+		}
+		redirectURI = fmt.Sprintf("%s://%s/api/auth/discord/callback", scheme, r.Host)
+	}
+	return clientID, clientSecret, redirectURI
+}
+
+func (s *Server) handleDiscordOAuthStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	clientID, _, redirectURI := getDiscordOAuthConfig(r)
+	state, err := s.crypto.SignToken("oauth-state", "", 10*time.Minute)
+	if err != nil {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Failed to start Discord login"), http.StatusFound)
+		return
+	}
+	q := url.Values{}
+	q.Set("client_id", clientID)
+	q.Set("response_type", "code")
+	q.Set("redirect_uri", redirectURI)
+	q.Set("scope", "identify email")
+	q.Set("state", state)
+	q.Set("prompt", "none")
+	http.Redirect(w, r, "https://discord.com/oauth2/authorize?"+q.Encode(), http.StatusFound)
+}
+
+func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	if errParam := strings.TrimSpace(r.URL.Query().Get("error")); errParam != "" {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Discord authorization cancelled"), http.StatusFound)
+		return
+	}
+	code := strings.TrimSpace(r.URL.Query().Get("code"))
+	state := strings.TrimSpace(r.URL.Query().Get("state"))
+	if code == "" || state == "" {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Missing Discord OAuth code"), http.StatusFound)
+		return
+	}
+	stateUID, err := s.crypto.VerifyToken(state, "")
+	if err != nil || stateUID != "oauth-state" {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Invalid or expired OAuth state"), http.StatusFound)
+		return
+	}
+
+	clientID, clientSecret, redirectURI := getDiscordOAuthConfig(r)
+	form := url.Values{}
+	form.Set("client_id", clientID)
+	form.Set("client_secret", clientSecret)
+	form.Set("grant_type", "authorization_code")
+	form.Set("code", code)
+	form.Set("redirect_uri", redirectURI)
+
+	tokReq, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, "https://discord.com/api/oauth2/token", strings.NewReader(form.Encode()))
+	tokReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	tokResp, err := s.engine.httpClient.Do(tokReq)
+	if err != nil {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Failed to reach Discord OAuth"), http.StatusFound)
+		return
+	}
+	tokBytes, _ := io.ReadAll(io.LimitReader(tokResp.Body, 1<<18))
+	_ = tokResp.Body.Close()
+
+	var tokPayload struct {
+		AccessToken string `json:"access_token"`
+		Error       string `json:"error"`
+	}
+	_ = json.Unmarshal(tokBytes, &tokPayload)
+	if tokResp.StatusCode < 200 || tokResp.StatusCode >= 300 || tokPayload.AccessToken == "" {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Discord token exchange failed"), http.StatusFound)
+		return
+	}
+
+	meReq, _ := http.NewRequestWithContext(r.Context(), http.MethodGet, "https://discord.com/api/users/@me", nil)
+	meReq.Header.Set("Authorization", "Bearer "+tokPayload.AccessToken)
+	meResp, err := s.engine.httpClient.Do(meReq)
+	if err != nil {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Failed to load Discord profile"), http.StatusFound)
+		return
+	}
+	meBytes, _ := io.ReadAll(io.LimitReader(meResp.Body, 1<<18))
+	_ = meResp.Body.Close()
+
+	var dUser struct {
+		ID         string `json:"id"`
+		Username   string `json:"username"`
+		GlobalName string `json:"global_name"`
+		Avatar     string `json:"avatar"`
+		Email      string `json:"email"`
+	}
+	if meResp.StatusCode < 200 || meResp.StatusCode >= 300 || json.Unmarshal(meBytes, &dUser) != nil || dUser.ID == "" {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Unable to read Discord user profile"), http.StatusFound)
+		return
+	}
+
+	displayName := strings.TrimSpace(dUser.GlobalName)
+	if displayName == "" {
+		displayName = dUser.Username
+	}
+	avatarURL := ""
+	if dUser.Avatar != "" {
+		ext := "png"
+		if strings.HasPrefix(dUser.Avatar, "a_") {
+			ext = "gif"
+		}
+		avatarURL = fmt.Sprintf("https://cdn.discordapp.com/avatars/%s/%s.%s?size=128", dUser.ID, dUser.Avatar, ext)
+	} else {
+		idNum, _ := strconv.ParseUint(dUser.ID, 10, 64)
+		avatarURL = fmt.Sprintf("https://cdn.discordapp.com/embed/avatars/%d.png", (idNum>>22)%6)
+	}
+	cleanEmail := strings.ToLower(strings.TrimSpace(dUser.Email))
+	if cleanEmail == "" {
+		cleanEmail = fmt.Sprintf("discord_%s@discord.local", dUser.ID)
+	}
+
+	var matched User
+	_ = s.store.Update(func(db *Database) {
+		idx := -1
+		for i := range db.Users {
+			if (db.Users[i].DiscordID != "" && db.Users[i].DiscordID == dUser.ID) ||
+				(dUser.Email != "" && strings.EqualFold(db.Users[i].Email, cleanEmail)) {
+				idx = i
+				break
+			}
+		}
+		if idx >= 0 {
+			db.Users[idx].DiscordID = dUser.ID
+			db.Users[idx].DiscordUsername = dUser.Username
+			if avatarURL != "" {
+				db.Users[idx].Avatar = avatarURL
+			}
+			if db.Users[idx].Name == "" || db.Users[idx].Provider == "discord" {
+				db.Users[idx].Name = displayName
+			}
+			matched = db.Users[idx]
+		} else {
+			created := User{
+				ID:              NewID(),
+				Email:           cleanEmail,
+				Name:            displayName,
+				Avatar:          avatarURL,
+				DiscordID:       dUser.ID,
+				DiscordUsername: dUser.Username,
+				Role:            "user",
+				Revoked:         false,
+				InvitedBy:       "discord-oauth",
+				Provider:        "discord",
+				Plan:            "PENDING",
+				Language:        "en",
+				CreatedAt:       time.Now().UTC().Format(time.RFC3339),
+			}
+			db.Users = append(db.Users, created)
+			matched = created
+		}
+	})
+
+	ip := ClientIP(r)
+	isAdmin := strings.EqualFold(matched.Email, AdminEmail) || matched.Role == "admin"
+	if matched.Revoked || isUserExpired(matched) {
+		if isUserExpired(matched) {
+			go revokeExpiredUsers(s.store)
+			http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Your invite has expired and been revoked."), http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Your access has been revoked by the administrator."), http.StatusFound)
+		return
+	}
+	if !isAdmin && matched.BoundIP != "" && matched.BoundIP != ip {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape(fmt.Sprintf("Account is IP-bound to %s (your IP: %s).", matched.BoundIP, ip)), http.StatusFound)
+		return
+	}
+
+	sessionIP := ip
+	if isAdmin {
+		sessionIP = ""
+	}
+	tok, err := s.crypto.SignToken(matched.ID, sessionIP, 7*24*time.Hour)
+	if err != nil {
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Failed to create session"), http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, "/#auth_token="+url.QueryEscape(tok), http.StatusFound)
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, user *User) {
@@ -3992,6 +4243,8 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	})
 	mux.HandleFunc("/api/health", s.handleHealth)
 	mux.Handle("/api/auth/login", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleLogin)))
+	mux.HandleFunc("/api/auth/discord", s.handleDiscordOAuthStart)
+	mux.HandleFunc("/api/auth/discord/callback", s.handleDiscordOAuthCallback)
 	mux.HandleFunc("/api/auth/security-config", s.handleSecurityConfig)
 	mux.HandleFunc("/api/auth/me", s.withAuth(s.handleMe))
 	mux.HandleFunc("/api/auth/preferences", s.withAuth(s.handlePreferences))
@@ -4005,13 +4258,13 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 		RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleLookupTicket)).ServeHTTP(w, r)
 	})
 	mux.Handle("/api/tickets/by-email", RateLimitMiddleware(s.authLimiter, http.HandlerFunc(s.handleListTicketsByEmail)))
-	mux.HandleFunc("/api/accounts", s.withAuth(s.handleAccounts))
-	mux.HandleFunc("/api/accounts/", s.withAuth(s.handleAccountByID))
-	mux.HandleFunc("/api/campaigns", s.withAuth(s.handleCampaigns))
-	mux.HandleFunc("/api/campaigns/bulk", s.withAuth(s.handleBulkCampaignStatus))
-	mux.HandleFunc("/api/campaigns/", s.withAuth(s.handleCampaignByID))
-	mux.HandleFunc("/api/dashboard", s.withAuth(s.handleDashboard))
-	mux.HandleFunc("/api/logs", s.withAuth(s.handleLogs))
+	mux.HandleFunc("/api/accounts", s.withApproved(s.handleAccounts))
+	mux.HandleFunc("/api/accounts/", s.withApproved(s.handleAccountByID))
+	mux.HandleFunc("/api/campaigns", s.withApproved(s.handleCampaigns))
+	mux.HandleFunc("/api/campaigns/bulk", s.withApproved(s.handleBulkCampaignStatus))
+	mux.HandleFunc("/api/campaigns/", s.withApproved(s.handleCampaignByID))
+	mux.HandleFunc("/api/dashboard", s.withApproved(s.handleDashboard))
+	mux.HandleFunc("/api/logs", s.withApproved(s.handleLogs))
 
 	if serveStatic {
 		distDir := filepath.Join(".", "dist")

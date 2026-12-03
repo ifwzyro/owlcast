@@ -24,12 +24,21 @@ import { WandIcon } from './WizardIcons.jsx';
 import { ArcaneAccessCard } from './ArcaneAccessCard.jsx';
 import { TicketModal } from './TicketModal.jsx';
 
-export function LandingPage({ onNavigate, isAuthenticated }) {
+export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
   const [previewSent, setPreviewSent] = useState(142);
   const [showTicket, setShowTicket] = useState(false);
   const [ticketSubject, setTicketSubject] = useState('');
   const [dmStep, setDmStep] = useState(2); // 0 = incoming, 1 = typing, 2 = replied
   const [encPhase, setEncPhase] = useState(2); // 0 = plaintext, 1 = scrambling, 2 = sealed AES-256-GCM
+
+  function openAskAccess(subject = '') {
+    if (!isAuthenticated) {
+      onNavigate('login');
+      return;
+    }
+    setTicketSubject(subject);
+    setShowTicket(true);
+  }
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -50,7 +59,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
 
   return (
     <div className="app-shell">
-      <PublicHeader page="landing" onNavigate={onNavigate} isAuthenticated={isAuthenticated} />
+      <PublicHeader page="landing" onNavigate={onNavigate} isAuthenticated={isAuthenticated} user={user} />
 
       <main className="main-container" style={{ gap: 40 }}>
         {/* Atmospheric Hero */}
@@ -107,9 +116,9 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
               type="button"
               className="btn btn-primary"
               style={{ padding: '12px 24px', fontSize: 14.5 }}
-              onClick={() => setShowTicket(true)}
+              onClick={() => openAskAccess('')}
             >
-              Ask Access
+              {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
               <ArrowRight size={16} />
             </button>
             <button
@@ -624,10 +633,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
               <button
                 type="button"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
-                  setTicketSubject('Buying Premium ($4.99 / 2 weeks)');
-                  setShowTicket(true);
-                }}
+                onClick={() => openAskAccess('Buying Premium ($4.99 / 2 weeks)')}
               >
                 Buy Premium — Only $4.99 / 2 weeks
                 <ArrowRight size={14} />
@@ -740,10 +746,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                 type="button"
                 className="btn btn-secondary"
                 style={{ width: '100%' }}
-                onClick={() => {
-                  setTicketSubject('Request Standard Access');
-                  setShowTicket(true);
-                }}
+                onClick={() => openAskAccess('Request Standard Access')}
               >
                 Ask Standard Access
                 <ArrowRight size={14} />
@@ -802,10 +805,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
                 type="button"
                 className="btn btn-primary"
                 style={{ width: '100%' }}
-                onClick={() => {
-                  setTicketSubject('Buying Premium ($4.99 / 2 weeks)');
-                  setShowTicket(true);
-                }}
+                onClick={() => openAskAccess('Buying Premium ($4.99 / 2 weeks)')}
               >
                 Buy Premium — $4.99 / 2w
                 <ArrowRight size={14} />
@@ -857,6 +857,7 @@ export function LandingPage({ onNavigate, isAuthenticated }) {
       </footer>
       {showTicket && (
         <TicketModal
+          defaultEmail={user?.email || ''}
           defaultSubject={ticketSubject}
           onClose={() => {
             setShowTicket(false);
