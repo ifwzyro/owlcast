@@ -3578,6 +3578,117 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 
 func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user *User) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/campaigns/")
+	if strings.HasSuffix(path, "/channels") && r.Method == http.MethodGet {
+		id := strings.TrimSuffix(path, "/channels")
+		var camp *Campaign
+		var acc *DiscordAccount
+		s.store.Read(func(db Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == id && db.Campaigns[i].UserID == user.ID {
+					cCopy := db.Campaigns[i]
+					camp = &cCopy
+					break
+				}
+			}
+			if camp != nil {
+				for i := range db.Accounts {
+					if db.Accounts[i].ID == camp.AccountID {
+						aCopy := db.Accounts[i]
+						acc = &aCopy
+						break
+					}
+				}
+			}
+		})
+		if camp == nil {
+			writeError(w, http.StatusNotFound, "Campaign not found.")
+			return
+		}
+		if acc == nil {
+			writeError(w, http.StatusBadRequest, "Linked Discord account not found.")
+			return
+		}
+		tok, err := s.crypto.Decrypt(acc.EncryptedToken)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to decrypt account token.")
+			return
+		}
+
+		type channelDetail struct {
+			ID        string `json:"id"`
+			Name      string `json:"name"`
+			GuildID   string `json:"guildId,omitempty"`
+			GuildName string `json:"guildName,omitempty"`
+			Slowmode  int    `json:"slowmode"`
+			Error     string `json:"error,omitempty"`
+		}
+		guildNames := make(map[string]string)
+		var out []channelDetail
+		for _, rawCh := range camp.TargetChannels {
+			chID := strings.TrimPrefix(strings.TrimSpace(strings.Split(rawCh, "(")[0]), "*")
+			if chID == "" {
+				continue
+			}
+			item := channelDetail{ID: chID}
+			req, rErr := http.NewRequestWithContext(r.Context(), http.MethodGet, fmt.Sprintf("%s/channels/%s", discordAPIBase, chID), nil)
+			if rErr != nil {
+				item.Error = rErr.Error()
+				out = append(out, item)
+				continue
+			}
+			applyDiscordHeaders(req, tok)
+			resp, dErr := s.engine.doDiscordREST(acc.ID, req)
+			if dErr != nil {
+				item.Error = "Network error"
+				out = append(out, item)
+				continue
+			}
+			bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+			_ = resp.Body.Close()
+			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+				item.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
+				out = append(out, item)
+				continue
+			}
+			var chInfo struct {
+				Name             string `json:"name"`
+				GuildID          string `json:"guild_id"`
+				RateLimitPerUser int    `json:"rate_limit_per_user"`
+			}
+			if json.Unmarshal(bodyBytes, &chInfo) == nil {
+				item.Name = chInfo.Name
+				item.GuildID = chInfo.GuildID
+				item.Slowmode = chInfo.RateLimitPerUser
+			}
+			if item.GuildID != "" {
+				if gn, ok := guildNames[item.GuildID]; ok {
+					item.GuildName = gn
+				} else {
+					gReq, gErr := http.NewRequestWithContext(r.Context(), http.MethodGet, fmt.Sprintf("%s/guilds/%s", discordAPIBase, item.GuildID), nil)
+					if gErr == nil {
+						applyDiscordHeaders(gReq, tok)
+						if gResp, gdErr := s.engine.doDiscordREST(acc.ID, gReq); gdErr == nil {
+							gBytes, _ := io.ReadAll(io.LimitReader(gResp.Body, 1<<16))
+							_ = gResp.Body.Close()
+							var gInfo struct {
+								Name string `json:"name"`
+							}
+							if gResp.StatusCode >= 200 && gResp.StatusCode < 300 && json.Unmarshal(gBytes, &gInfo) == nil && gInfo.Name != "" {
+								guildNames[item.GuildID] = gInfo.Name
+								item.GuildName = gInfo.Name
+							}
+						}
+					}
+				}
+			}
+			out = append(out, item)
+		}
+		if out == nil {
+			out = []channelDetail{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"channels": out})
+		return
+	}
 	if strings.HasSuffix(path, "/run-now") && r.Method == http.MethodPost {
 		id := strings.TrimSuffix(path, "/run-now")
 		var found bool

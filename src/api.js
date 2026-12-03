@@ -105,6 +105,7 @@ export const api = {
     request(`/api/campaigns/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   updateCampaign: (id, payload) =>
     request(`/api/campaigns/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  getCampaignChannels: (id) => request(`/api/campaigns/${id}/channels`),
   runCampaignNow: (id) => request(`/api/campaigns/${id}/run-now`, { method: 'POST' }),
   bulkCampaignStatus: (status) =>
     request('/api/campaigns/bulk', { method: 'POST', body: JSON.stringify({ status }) }),

@@ -25,6 +25,8 @@ import {
   Crown,
   Mail,
   Sparkles,
+  MessageSquare,
+  X,
 } from 'lucide-react';
 import { api, clearStoredAuth, setStoredAuth, getStoredAuth } from '../api.js';
 import { LANGUAGES, t } from '../i18n.js';
@@ -132,6 +134,8 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [dashError, setDashError] = useState('');
   const [initialLoading, setInitialLoading] = useState(true);
   const [confirmAction, setConfirmAction] = useState(null);
+  const [channelsModal, setChannelsModal] = useState(null);
+  const [messagesModal, setMessagesModal] = useState(null);
 
   // Standalone DM Auto-Responder state
   const [arOpen, setArOpen] = useState(false);
@@ -256,6 +260,28 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       showToast(err.message);
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function openChannelsModal(camp) {
+    setChannelsModal({
+      campaignName: camp.name,
+      loading: true,
+      error: '',
+      channels: (camp.targetChannels || []).map((id) => ({ id, name: '' })),
+    });
+    try {
+      const res = await api.getCampaignChannels(camp.id);
+      setChannelsModal({
+        campaignName: camp.name,
+        loading: false,
+        error: '',
+        channels: res.channels || [],
+      });
+    } catch (err) {
+      setChannelsModal((prev) =>
+        prev ? { ...prev, loading: false, error: err.message || 'Failed to fetch channels' } : null
+      );
     }
   }
 
@@ -895,70 +921,83 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                         </div>
 
                         <div className="campaign-stats">
-                          <div className="stat-chip">
+                          <div className="stat-chip" title={`${camp.sentCount || 0} sent`}>
                             <Send size={13} color="#818cf8" />
-                            <span>{t(lang, 'sent')}:</span>
                             <span className="stat-value">{camp.sentCount || 0}</span>
                           </div>
 
                           {camp.failedCount > 0 && (
-                            <div className="stat-chip">
-                              <span style={{ color: '#f87171' }}>Failed:</span>
-                              <span className="stat-value">{camp.failedCount}</span>
+                            <div className="stat-chip" title={`${camp.failedCount} failed`} style={{ color: '#f87171' }}>
+                              <span>! {camp.failedCount}</span>
                             </div>
                           )}
 
-                          <div className="stat-chip">
+                          <div
+                            className="stat-chip"
+                            title={`Every ${camp.delayValue} ${camp.delayUnit} (±${camp.jitterPercent ?? 20}%)`}
+                          >
                             <Clock size={13} color="#a1a1aa" />
                             <span>
-                              Every {camp.delayValue} {camp.delayUnit} (±{camp.jitterPercent ?? 20}%)
+                              {camp.delayValue}
+                              {camp.delayUnit === 'seconds'
+                                ? 's'
+                                : camp.delayUnit === 'minutes'
+                                  ? 'm'
+                                  : 'h'}
                             </span>
                           </div>
 
-                          {(camp.targetChannels || []).slice(0, 3).map((ch) => (
-                            <div key={ch} className="stat-chip">
-                              <Hash size={12} color="#a1a1aa" />
-                              <span className="mono">{ch}</span>
-                            </div>
-                          ))}
-                          {(camp.targetChannels || []).length > 3 && (
-                            <div className="stat-chip" style={{ color: 'var(--text-muted)' }}>
-                              <span>+{(camp.targetChannels || []).length - 3} more</span>
-                            </div>
+                          <button
+                            type="button"
+                            className="stat-chip stat-chip-btn"
+                            onClick={() => openChannelsModal(camp)}
+                            title="Click to view Discord channel names"
+                          >
+                            <Hash size={13} color="#60a5fa" />
+                            <span>{(camp.targetChannels || []).length}</span>
+                          </button>
+
+                          {camp.messages?.length > 0 && (
+                            <button
+                              type="button"
+                              className="stat-chip stat-chip-btn"
+                              onClick={() =>
+                                setMessagesModal({
+                                  campaignName: camp.name,
+                                  contentMode: camp.contentMode,
+                                  messages: camp.messages || [],
+                                })
+                              }
+                              title="Click to view campaign messages"
+                            >
+                              <MessageSquare size={12} color="#a5b4fc" />
+                              <span>View Msg</span>
+                            </button>
                           )}
 
                           {camp.dmWebhookUrl && (
-                            <div className="stat-chip" style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}>
+                            <div
+                              className="stat-chip"
+                              title="DM Logging active"
+                              style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}
+                            >
                               <Mail size={12} />
-                              <span>DM Logging</span>
+                              <span>DM Log</span>
                             </div>
                           )}
 
                           {camp.autoReplyEnabled && (
-                            <div className="stat-chip" style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: '#fbbf24' }}>
+                            <div
+                              className="stat-chip"
+                              title="DM Auto-Reply"
+                              style={{ borderColor: 'rgba(245, 158, 11, 0.4)', color: '#fbbf24' }}
+                            >
                               <Crown size={12} />
-                              <span>Auto-Reply</span>
                             </div>
                           )}
 
                           {isRunning && camp.nextRunAt && <NextRunBadge iso={camp.nextRunAt} />}
                         </div>
-
-                        {camp.messages?.length > 0 && (
-                          <div
-                            style={{
-                              fontSize: 12.5,
-                              color: 'var(--text-muted)',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                          >
-                            {camp.messages.length > 1
-                              ? `${camp.messages.length} ${camp.contentMode} messages · "${camp.messages[0]}"`
-                              : `Message: "${camp.messages[0]}"`}
-                          </div>
-                        )}
 
                         {camp.lastError && (
                           <div
@@ -1372,6 +1411,126 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             setTicketCategory('support');
           }}
         />
+      )}
+
+      {channelsModal && (
+        <div className="modal-backdrop" onClick={() => setChannelsModal(null)}>
+          <div className="modal-panel anim-fade-up" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ marginBottom: 12 }}>
+              <div>
+                <div className="pill-tag" style={{ marginBottom: 6 }}>
+                  <Hash size={12} />
+                  Target Channels
+                </div>
+                <h3 className="modal-title">{channelsModal.campaignName}</h3>
+                <p className="modal-desc">Live channel names resolved from Discord.</p>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setChannelsModal(null)} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            {channelsModal.error && <div className="error-banner" style={{ marginBottom: 10 }}>{channelsModal.error}</div>}
+
+            {channelsModal.loading ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {channelsModal.channels.map((c) => (
+                  <div key={c.id} className="skeleton-line" style={{ width: '100%', height: 46 }} />
+                ))}
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 340, overflowY: 'auto' }}>
+                {channelsModal.channels.map((ch) => (
+                  <div
+                    key={ch.id}
+                    className="account-item"
+                    style={{ padding: '10px 12px', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600, fontSize: 13.5 }}>
+                        <Hash size={14} color="#60a5fa" />
+                        <span>{ch.name || 'Unknown channel'}</span>
+                        {ch.guildName && (
+                          <span style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 400 }}>
+                            · {ch.guildName}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                        {ch.id}
+                      </div>
+                    </div>
+                    {ch.error ? (
+                      <span className="status-dot status-error">{ch.error}</span>
+                    ) : ch.slowmode > 0 ? (
+                      <span className="stat-chip mono" style={{ fontSize: 11 }}>
+                        <Clock size={11} color="#fbbf24" />
+                        {ch.slowmode}s
+                      </span>
+                    ) : (
+                      <span className="status-dot status-active">Ready</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="modal-footer" style={{ marginTop: 14 }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setChannelsModal(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {messagesModal && (
+        <div className="modal-backdrop" onClick={() => setMessagesModal(null)}>
+          <div className="modal-panel anim-fade-up" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ marginBottom: 12 }}>
+              <div>
+                <div className="pill-tag" style={{ marginBottom: 6 }}>
+                  <MessageSquare size={12} />
+                  {messagesModal.messages.length} {messagesModal.contentMode || 'rotation'} message(s)
+                </div>
+                <h3 className="modal-title">{messagesModal.campaignName}</h3>
+              </div>
+              <button type="button" className="icon-btn" onClick={() => setMessagesModal(null)} aria-label="Close">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, maxHeight: 360, overflowY: 'auto' }}>
+              {messagesModal.messages.map((msg, i) => (
+                <div
+                  key={i}
+                  style={{
+                    padding: '12px 14px',
+                    borderRadius: 10,
+                    background: '#242429',
+                    border: '1px solid #32333b',
+                    fontSize: 13.5,
+                    color: '#dbdee1',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    lineHeight: 1.5,
+                  }}
+                >
+                  <div style={{ fontSize: 11, color: '#949ba4', marginBottom: 4, fontWeight: 600 }}>
+                    Variation #{i + 1}
+                  </div>
+                  {msg}
+                </div>
+              ))}
+            </div>
+
+            <div className="modal-footer" style={{ marginTop: 14 }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setMessagesModal(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <ConfirmModal
