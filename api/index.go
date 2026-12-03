@@ -419,17 +419,27 @@ type ActivityLog struct {
 	Timestamp       string `json:"timestamp"`
 }
 
+type TicketMessage struct {
+	ID        string `json:"id"`
+	Author    string `json:"author"`
+	Avatar    string `json:"avatar,omitempty"`
+	Role      string `json:"role"` // "user" | "admin"
+	Content   string `json:"content"`
+	Timestamp string `json:"timestamp"`
+}
+
 type Ticket struct {
-	ID              string `json:"id"`
-	Email           string `json:"email"`
-	Subject         string `json:"subject"`
-	Category        string `json:"category"` // "access" | "support"
-	Message         string `json:"message"`
-	Status          string `json:"status"` // "open" | "replied" | "approved" | "closed"
-	AdminReply      string `json:"adminReply,omitempty"`
-	GrantedPassword string `json:"grantedPassword,omitempty"`
-	CreatedAt       string `json:"createdAt"`
-	UpdatedAt       string `json:"updatedAt"`
+	ID              string          `json:"id"`
+	Email           string          `json:"email"`
+	Subject         string          `json:"subject"`
+	Category        string          `json:"category"` // "access" | "support"
+	Message         string          `json:"message"`
+	Status          string          `json:"status"` // "open" | "replied" | "approved" | "closed"
+	AdminReply      string          `json:"adminReply,omitempty"`
+	GrantedPassword string          `json:"grantedPassword,omitempty"`
+	Messages        []TicketMessage `json:"messages,omitempty"`
+	CreatedAt       string          `json:"createdAt"`
+	UpdatedAt       string          `json:"updatedAt"`
 }
 
 type Database struct {
@@ -4036,6 +4046,29 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt: nowStr,
 	}
 	_ = s.store.Update(func(db *Database) {
+		author := email
+		avatar := ""
+		for i := range db.Users {
+			if strings.EqualFold(db.Users[i].Email, email) {
+				if db.Users[i].DiscordUsername != "" {
+					author = "@" + db.Users[i].DiscordUsername
+				} else if db.Users[i].Name != "" {
+					author = db.Users[i].Name
+				}
+				avatar = db.Users[i].Avatar
+				break
+			}
+		}
+		ticket.Messages = []TicketMessage{
+			{
+				ID:        NewID(),
+				Author:    author,
+				Avatar:    avatar,
+				Role:      "user",
+				Content:   message,
+				Timestamp: nowStr,
+			},
+		}
 		db.Tickets = append([]Ticket{ticket}, db.Tickets...)
 	})
 	writeJSON(w, http.StatusCreated, map[string]any{"ticket": ticket})
@@ -4152,20 +4185,42 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 
 			nowStr := time.Now().UTC().Format(time.RFC3339)
 			t := &db.Tickets[tIdx]
+			adminName := strings.TrimSpace(admin.Name)
+			if adminName == "" {
+				adminName = "Owlcast Admin"
+			}
 
 			switch body.Action {
 			case "reply":
-				if strings.TrimSpace(body.Reply) == "" {
+				replyMsg := strings.TrimSpace(body.Reply)
+				if replyMsg == "" {
 					errMsg = "Reply message cannot be empty."
 					return
 				}
-				t.AdminReply = strings.TrimSpace(body.Reply)
+				t.AdminReply = replyMsg
+				t.Messages = append(t.Messages, TicketMessage{
+					ID:        NewID(),
+					Author:    adminName,
+					Avatar:    admin.Avatar,
+					Role:      "admin",
+					Content:   replyMsg,
+					Timestamp: nowStr,
+				})
 				t.Status = "replied"
 				t.UpdatedAt = nowStr
 
 			case "close":
-				if strings.TrimSpace(body.Reply) != "" {
-					t.AdminReply = strings.TrimSpace(body.Reply)
+				replyMsg := strings.TrimSpace(body.Reply)
+				if replyMsg != "" {
+					t.AdminReply = replyMsg
+					t.Messages = append(t.Messages, TicketMessage{
+						ID:        NewID(),
+						Author:    adminName,
+						Avatar:    admin.Avatar,
+						Role:      "admin",
+						Content:   replyMsg,
+						Timestamp: nowStr,
+					})
 				}
 				t.Status = "closed"
 				t.UpdatedAt = nowStr
@@ -4199,56 +4254,45 @@ func (s *Server) handleAdminTicketByID(w http.ResponseWriter, r *http.Request, a
 					db.Users[existingIdx].Plan = plan
 					pub := db.Users[existingIdx].Public()
 					invitedUser = &pub
-
-					t.GrantedPassword = ""
-					note := strings.TrimSpace(body.Reply)
-					if note == "" {
-						note = "Access updated on your existing account!"
-					}
-					t.AdminReply = fmt.Sprintf("%s\nPlan: %s\nUse your existing password to log in.", note, plan)
 				} else {
-					pw, err := GenerateRandomPassword(14)
-					if err != nil {
-						errMsg = "Failed to generate password."
-						return
-					}
-					hash, err := HashPassword(pw)
-					if err != nil {
-						errMsg = "Failed to hash password."
-						return
-					}
-					generatedPassword = pw
-
 					local := strings.Split(email, "@")[0]
 					local = strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(local)
 					name := strings.Title(local) //nolint:staticcheck
 					created := User{
-						ID:           NewID(),
-						Email:        email,
-						Name:         name,
-						Avatar:       fmt.Sprintf("https://api.dicebear.com/9.x/initials/svg?seed=%s&backgroundColor=4f46e5", url.QueryEscape(name)),
-						PasswordHash: hash,
-						Role:         "user",
-						Revoked:      false,
-						ExpiresAt:    expiresAt,
-						DailyLimit:   dailyLimit,
-						InvitedBy:    admin.Email,
-						Provider:     "invite",
-						Plan:         plan,
-						Language:     "en",
-						CreatedAt:    nowStr,
+						ID:         NewID(),
+						Email:      email,
+						Name:       name,
+						Avatar:     fmt.Sprintf("https://api.dicebear.com/9.x/initials/svg?seed=%s&backgroundColor=5865F2", url.QueryEscape(name)),
+						Role:       "user",
+						Revoked:    false,
+						ExpiresAt:  expiresAt,
+						DailyLimit: dailyLimit,
+						InvitedBy:  admin.Email,
+						Provider:   "discord",
+						Plan:       plan,
+						Language:   "en",
+						CreatedAt:  nowStr,
 					}
 					db.Users = append(db.Users, created)
 					pub := created.Public()
 					invitedUser = &pub
-
-					t.GrantedPassword = pw
-					note := strings.TrimSpace(body.Reply)
-					if note == "" {
-						note = "Access approved! Use these credentials on the Login page:"
-					}
-					t.AdminReply = fmt.Sprintf("%s\nEmail: %s\nPassword: %s", note, email, pw)
 				}
+
+				t.GrantedPassword = ""
+				note := strings.TrimSpace(body.Reply)
+				if note == "" {
+					note = "Access approved! Refresh or open your Dashboard using Login with Discord."
+				}
+				approvalMsg := fmt.Sprintf("%s\nPlan: %s", note, plan)
+				t.AdminReply = approvalMsg
+				t.Messages = append(t.Messages, TicketMessage{
+					ID:        NewID(),
+					Author:    adminName,
+					Avatar:    admin.Avatar,
+					Role:      "admin",
+					Content:   approvalMsg,
+					Timestamp: nowStr,
+				})
 				t.Status = "approved"
 				t.UpdatedAt = nowStr
 

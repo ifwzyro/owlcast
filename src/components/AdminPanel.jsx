@@ -24,6 +24,8 @@ import {
   Play,
   Pause,
   Send,
+  Hash,
+  Plus,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { ConfirmModal } from './ConfirmModal.jsx';
@@ -41,7 +43,7 @@ function formatExpiry(expiresAt) {
 }
 
 const QUICK_REPLIES = [
-  'Approved! Use the credentials above on the Login page.',
+  'Access approved! Refresh or open your Dashboard with Discord.',
   'Please share your Discord server use-case so we can review your request.',
   'Your invite duration has been extended. Refresh and sign in again.',
 ];
@@ -80,6 +82,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
   const [selectedIds, setSelectedIds] = useState([]);
   const [focusedTicketId, setFocusedTicketId] = useState(null);
   const [replyText, setReplyText] = useState('');
+  const [showQuickReplies, setShowQuickReplies] = useState(false);
   const [grantDays, setGrantDays] = useState('14');
   const [grantLimit, setGrantLimit] = useState('0');
   const [grantPlan, setGrantPlan] = useState('INVITED');
@@ -261,21 +264,11 @@ export function AdminPanel({ activeTab = 'tickets' }) {
         plan: grantPlan,
         reply: replyText,
       });
-      if (res.generatedPassword) {
-        setIssuedCreds({
-          email: res.user.email,
-          password: res.generatedPassword,
-          boundIp: res.user.boundIp || 'Any IP (session IP-bound)',
-          expires: res.user.expiresAt
-            ? `${days} day(s) (${new Date(res.user.expiresAt).toLocaleString()})`
-            : 'Lifetime (Never expires)',
-          limit: lim > 0 ? `${lim} / day` : 'Unlimited (∞)',
-        });
-        showToast(`Approved & generated invite for ${ticket.email}`);
-      } else {
-        setIssuedCreds(null);
-        showToast(`Updated access for existing user ${ticket.email} (kept current password)`);
-      }
+      setIssuedCreds(null);
+      const label = res.user?.discordUsername
+        ? `@${res.user.discordUsername}`
+        : res.user?.name || ticket.email;
+      showToast(`Approved ${label} (${grantPlan === 'PREMIUM' ? 'Premium' : 'Standard'}) — Dashboard access granted!`);
       setReplyText('');
       loadAll();
     } catch (err) {
@@ -717,7 +710,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                       key={t.id}
                       onClick={() => {
                         setFocusedTicketId(t.id);
-                        setReplyText(t.adminReply || '');
+                        setReplyText('');
+                        setShowQuickReplies(false);
                       }}
                       style={{
                         padding: '12px 13px',
@@ -788,218 +782,432 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                 })}
               </div>
 
-              {/* Right Active Ticket Inspector */}
-              {activeTicket && (
-                <div
-                  style={{
-                    padding: '18px',
-                    borderRadius: 12,
-                    background: '#121217',
-                    border: '1px solid #252530',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 14,
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-                        <span className="stat-chip mono" style={{ fontSize: 11.5 }}>
-                          {activeTicket.id}
-                        </span>
-                        <span className="pill-tag" style={{ marginBottom: 0 }}>
-                          {activeTicket.category === 'support' ? 'Support' : 'Ask Access'}
-                        </span>
-                        <span
-                          className={`status-dot ${
-                            activeTicket.status === 'approved'
-                              ? 'status-active'
-                              : activeTicket.status === 'open'
-                                ? 'status-paused'
-                                : 'status-idle'
-                          }`}
-                        >
-                          {activeTicket.status.toUpperCase()}
-                        </span>
-                      </div>
-                      <h3 style={{ margin: 0, fontSize: 17 }}>{activeTicket.subject}</h3>
-                      <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-                        From: {activeTicket.email} · {new Date(activeTicket.createdAt).toLocaleString()}
-                      </div>
-                    </div>
+              {/* Right Active Ticket Inspector — Discord Chat Style */}
+              {activeTicket && (() => {
+                const matchedUser = users.find(
+                  (u) => u.email?.toLowerCase() === activeTicket.email?.toLowerCase()
+                );
+                const userLabel = matchedUser?.discordUsername
+                  ? `@${matchedUser.discordUsername}`
+                  : matchedUser?.name || activeTicket.email;
+                const userAvatar = matchedUser?.avatar || '';
+                const threadMessages =
+                  Array.isArray(activeTicket.messages) && activeTicket.messages.length > 0
+                    ? activeTicket.messages
+                    : [
+                        {
+                          id: `${activeTicket.id}-init`,
+                          author: userLabel,
+                          avatar: userAvatar,
+                          role: 'user',
+                          content: activeTicket.message,
+                          timestamp: activeTicket.createdAt,
+                        },
+                        ...(activeTicket.adminReply
+                          ? [
+                              {
+                                id: `${activeTicket.id}-reply`,
+                                author: 'Owlcast Admin',
+                                avatar: '',
+                                role: 'admin',
+                                content: activeTicket.adminReply,
+                                timestamp: activeTicket.updatedAt || activeTicket.createdAt,
+                              },
+                            ]
+                          : []),
+                      ];
 
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      {activeTicket.status !== 'closed' && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => handleCloseTicket(activeTicket)}
-                        >
-                          <XCircle size={13} /> Close
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-danger btn-sm"
-                        onClick={() =>
-                          setConfirmAction({
-                            title: `Delete Ticket ${activeTicket.id}?`,
-                            message: `Permanently delete ticket from ${activeTicket.email}?`,
-                            confirmLabel: 'Delete Ticket',
-                            onConfirm: () => {
-                              setConfirmAction(null);
-                              handleDeleteTicket(activeTicket);
-                            },
-                          })
-                        }
-                      >
-                        <Trash2 size={13} />
-                      </button>
-                    </div>
-                  </div>
-
+                return (
                   <div
                     style={{
-                      padding: '12px 14px',
-                      borderRadius: 9,
-                      background: '#0b0b0f',
-                      border: '1px solid #20202a',
-                      fontSize: 13.5,
-                      color: '#e4e4e7',
-                      whiteSpace: 'pre-wrap',
-                      wordBreak: 'break-word',
-                      lineHeight: 1.55,
-                    }}
-                  >
-                    {activeTicket.message}
-                  </div>
-
-                  {activeTicket.adminReply && (
-                    <div
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: 9,
-                        background: 'rgba(59, 130, 246, 0.09)',
-                        border: '1px solid rgba(59, 130, 246, 0.28)',
-                        fontSize: 12.5,
-                        color: '#bfdbfe',
-                        whiteSpace: 'pre-wrap',
-                      }}
-                    >
-                      <strong>Last Reply:</strong>
-                      <div style={{ marginTop: 4 }}>{activeTicket.adminReply}</div>
-                    </div>
-                  )}
-
-                  {/* Quick-Reply Chips */}
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {QUICK_REPLIES.map((qr, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        style={{ fontSize: 11.5, padding: '4px 9px' }}
-                        onClick={() => setReplyText(qr)}
-                      >
-                        Quick Reply #{idx + 1}
-                      </button>
-                    ))}
-                  </div>
-
-                  <textarea
-                    className="textarea"
-                    placeholder="Write your reply (visible on /tickets)..."
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    style={{ minHeight: 76 }}
-                  />
-
-                  <div
-                    style={{
-                      padding: '12px',
-                      borderRadius: 10,
-                      background: '#0d0d12',
-                      border: '1px solid #20202a',
+                      borderRadius: 14,
+                      background: '#11141c',
+                      border: '1px solid #252b39',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: 10,
+                      overflow: 'hidden',
                     }}
                   >
-                    <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
-                      Grant Access Settings (auto-generates password &amp; attaches to ticket)
-                    </div>
-                    <div className="form-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
-                      <div>
-                        <label style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
-                          Plan
-                        </label>
-                        <select
-                          className="select"
-                          style={{ padding: '7px 10px', fontSize: 12.5 }}
-                          value={grantPlan}
-                          onChange={(e) => {
-                            setGrantPlan(e.target.value);
-                            if (e.target.value === 'PREMIUM') setGrantDays('14');
-                          }}
-                        >
-                          <option value="INVITED">Standard</option>
-                          <option value="PREMIUM">Premium ($4.99/2w)</option>
-                        </select>
+                    {/* Discord Channel Header */}
+                    <div
+                      style={{
+                        padding: '14px 18px',
+                        background: '#171b26',
+                        borderBottom: '1px solid #252b39',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 12,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <Hash size={17} color="#7c8598" />
+                          <span style={{ fontWeight: 700, fontSize: 15.5, color: '#f5f7fc' }}>
+                            {activeTicket.subject}
+                          </span>
+                          <span className="stat-chip mono" style={{ fontSize: 11 }}>
+                            {activeTicket.id}
+                          </span>
+                          <span className="pill-tag" style={{ marginBottom: 0, fontSize: 11 }}>
+                            {activeTicket.category === 'support' ? 'Support' : 'Ask Access'}
+                          </span>
+                          <span
+                            className={`status-dot ${
+                              activeTicket.status === 'approved'
+                                ? 'status-active'
+                                : activeTicket.status === 'open'
+                                  ? 'status-paused'
+                                  : 'status-idle'
+                            }`}
+                          >
+                            {activeTicket.status.toUpperCase()}
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                          {userAvatar && (
+                            <img
+                              src={userAvatar}
+                              alt={userLabel}
+                              style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'cover' }}
+                            />
+                          )}
+                          <span style={{ fontSize: 12.5, color: '#a0a8b8', fontWeight: 500 }}>
+                            {userLabel}
+                          </span>
+                          <span className="mono" style={{ fontSize: 11.5, color: '#7c8598' }}>
+                            ({activeTicket.email})
+                          </span>
+                          {matchedUser && (
+                            <span
+                              className="pill-tag"
+                              style={{
+                                marginBottom: 0,
+                                fontSize: 10.5,
+                                padding: '2px 7px',
+                                color:
+                                  matchedUser.plan === 'PREMIUM'
+                                    ? '#D8AC55'
+                                    : matchedUser.plan === 'PENDING'
+                                      ? '#f59e0b'
+                                      : '#36C98F',
+                                borderColor:
+                                  matchedUser.plan === 'PENDING'
+                                    ? 'rgba(245, 158, 11, 0.35)'
+                                    : 'rgba(54, 201, 143, 0.3)',
+                              }}
+                            >
+                              {matchedUser.plan || 'INVITED'}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div>
-                        <label style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
-                          Duration
-                        </label>
-                        <select
-                          className="select"
-                          style={{ padding: '7px 10px', fontSize: 12.5 }}
-                          value={grantDays}
-                          onChange={(e) => setGrantDays(e.target.value)}
+
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        {activeTicket.status !== 'closed' && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleCloseTicket(activeTicket)}
+                          >
+                            <XCircle size={13} /> Close
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() =>
+                            setConfirmAction({
+                              title: `Delete Ticket ${activeTicket.id}?`,
+                              message: `Permanently delete ticket from ${activeTicket.email}?`,
+                              confirmLabel: 'Delete Ticket',
+                              onConfirm: () => {
+                                setConfirmAction(null);
+                                handleDeleteTicket(activeTicket);
+                              },
+                            })
+                          }
                         >
-                          <option value="1">1 Day</option>
-                          <option value="7">7 Days</option>
-                          <option value="14">14 Days (2w)</option>
-                          <option value="30">30 Days</option>
-                          <option value="0">Lifetime</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
-                          Daily Limit (0 = ∞)
-                        </label>
-                        <input
-                          type="number"
-                          min={0}
-                          className="input"
-                          style={{ padding: '7px 10px', fontSize: 12.5 }}
-                          value={grantLimit}
-                          onChange={(e) => setGrantLimit(e.target.value)}
-                        />
+                          <Trash2 size={13} />
+                        </button>
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleTicketReply(activeTicket)}
+                    {/* Discord Chat Thread */}
+                    <div
+                      style={{
+                        padding: '16px 18px',
+                        background: '#0d1017',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 16,
+                        maxHeight: 340,
+                        overflowY: 'auto',
+                      }}
+                    >
+                      {threadMessages.map((msg) => {
+                        const isAdminMsg = msg.role === 'admin';
+                        const avatarSrc = msg.avatar || (!isAdminMsg ? userAvatar : '');
+                        const initials = (msg.author || '?').replace(/^@/, '').slice(0, 2).toUpperCase();
+                        return (
+                          <div key={msg.id} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
+                            {avatarSrc ? (
+                              <img
+                                src={avatarSrc}
+                                alt={msg.author}
+                                style={{
+                                  width: 38,
+                                  height: 38,
+                                  borderRadius: '50%',
+                                  objectFit: 'cover',
+                                  flexShrink: 0,
+                                  border: isAdminMsg ? '1.5px solid #5865F2' : '1px solid #2b3140',
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: 38,
+                                  height: 38,
+                                  borderRadius: '50%',
+                                  background: isAdminMsg ? '#5865F2' : '#252b39',
+                                  color: '#ffffff',
+                                  fontSize: 12.5,
+                                  fontWeight: 700,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {initials}
+                              </div>
+                            )}
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <span
+                                  style={{
+                                    fontWeight: 600,
+                                    fontSize: 14,
+                                    color: isAdminMsg ? '#93c5fd' : '#f5f7fc',
+                                  }}
+                                >
+                                  {msg.author}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    padding: '1px 6px',
+                                    borderRadius: 4,
+                                    background: isAdminMsg ? '#5865F2' : '#252b39',
+                                    color: isAdminMsg ? '#ffffff' : '#a0a8b8',
+                                    letterSpacing: '0.03em',
+                                  }}
+                                >
+                                  {isAdminMsg ? 'ADMIN' : 'DISCORD'}
+                                </span>
+                                <span style={{ fontSize: 11.5, color: '#7c8598' }}>
+                                  {new Date(msg.timestamp).toLocaleString()}
+                                </span>
+                              </div>
+                              <div
+                                style={{
+                                  marginTop: 4,
+                                  fontSize: 14,
+                                  color: '#dcdfe6',
+                                  lineHeight: 1.55,
+                                  whiteSpace: 'pre-wrap',
+                                  wordBreak: 'break-word',
+                                }}
+                              >
+                                {msg.content}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Grant Access Controls Bar */}
+                    <div
+                      style={{
+                        padding: '12px 18px',
+                        background: '#131722',
+                        borderTop: '1px solid #252b39',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+                          Discord Access Grant (no password generated — user logs in via Discord)
+                        </span>
+                      </div>
+                      <div className="form-row" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 10 }}>
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                            Plan
+                          </label>
+                          <select
+                            className="select"
+                            style={{ padding: '7px 10px', fontSize: 12.5 }}
+                            value={grantPlan}
+                            onChange={(e) => {
+                              setGrantPlan(e.target.value);
+                              if (e.target.value === 'PREMIUM') setGrantDays('14');
+                            }}
+                          >
+                            <option value="INVITED">Standard</option>
+                            <option value="PREMIUM">Premium ($4.99/2w)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                            Duration
+                          </label>
+                          <select
+                            className="select"
+                            style={{ padding: '7px 10px', fontSize: 12.5 }}
+                            value={grantDays}
+                            onChange={(e) => setGrantDays(e.target.value)}
+                          >
+                            <option value="1">1 Day</option>
+                            <option value="7">7 Days</option>
+                            <option value="14">14 Days (2w)</option>
+                            <option value="30">30 Days</option>
+                            <option value="0">Lifetime</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label style={{ fontSize: 11, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
+                            Daily Limit (0 = ∞)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            className="input"
+                            style={{ padding: '7px 10px', fontSize: 12.5 }}
+                            value={grantLimit}
+                            onChange={(e) => setGrantLimit(e.target.value)}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ width: '100%', minHeight: 34 }}
+                            onClick={() => handleGrantFromTicket(activeTicket)}
+                          >
+                            <CheckCircle2 size={13} />
+                            Approve Access
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Discord-style Chat Input Bar */}
+                    <div
+                      style={{
+                        padding: '12px 16px 14px',
+                        background: '#11141c',
+                        borderTop: '1px solid #202534',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      {showQuickReplies && (
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {QUICK_REPLIES.map((qr, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ fontSize: 11.5, padding: '4px 10px' }}
+                              onClick={() => {
+                                setReplyText(qr);
+                                setShowQuickReplies(false);
+                              }}
+                            >
+                              Quick Reply #{idx + 1}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '6px 10px',
+                          borderRadius: 10,
+                          background: '#1d212b',
+                          border: '1px solid #2c3345',
+                        }}
                       >
-                        <MessageSquare size={13} />
-                        Send Reply Only
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        style={{ flex: 1 }}
-                        onClick={() => handleGrantFromTicket(activeTicket)}
-                      >
-                        <CheckCircle2 size={13} />
-                        Approve &amp; Grant Access
-                      </button>
+                        <button
+                          type="button"
+                          title="Quick replies"
+                          onClick={() => setShowQuickReplies((v) => !v)}
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: '50%',
+                            border: 'none',
+                            background: showQuickReplies ? '#4C83F5' : '#2a3040',
+                            color: '#f5f7fc',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: 'pointer',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Plus size={16} />
+                        </button>
+                        <textarea
+                          rows={1}
+                          placeholder={`Message ${userLabel}`}
+                          value={replyText}
+                          onChange={(e) => setReplyText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              if (replyText.trim()) handleTicketReply(activeTicket);
+                            }
+                          }}
+                          style={{
+                            flex: 1,
+                            background: 'transparent',
+                            border: 'none',
+                            outline: 'none',
+                            color: '#f5f7fc',
+                            fontSize: 14,
+                            lineHeight: 1.45,
+                            resize: 'none',
+                            padding: '6px 4px',
+                            minHeight: 32,
+                            maxHeight: 110,
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={!replyText.trim()}
+                          onClick={() => handleTicketReply(activeTicket)}
+                          style={{ minHeight: 32, padding: '0 12px', flexShrink: 0 }}
+                        >
+                          <Send size={13} />
+                          Send
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
           )}
         </section>
