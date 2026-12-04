@@ -154,6 +154,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [refBusy, setRefBusy] = useState(false);
   const [refError, setRefError] = useState('');
   const [refCopied, setRefCopied] = useState(false);
+  const [showReferralModal, setShowReferralModal] = useState(false);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -1384,59 +1385,6 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               </div>
             </section>
 
-            {/* Refer & Earn (+2 Days / Invite) */}
-            {user.referralCode && (
-              <section className="card anim-fade-up" style={{ padding: '20px 22px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <Gift size={17} color="var(--primary)" />
-                    <h2 className="card-title" style={{ margin: 0, fontSize: 17 }}>Refer &amp; Earn (+2 Days / Invite)</h2>
-                  </div>
-                  <span className="pill-tag" style={{ marginBottom: 0 }}>
-                    {user.referralCount || 0} invited · {(user.referralCount || 0) * 2} bonus days
-                  </span>
-                </div>
-                <p className="card-subtitle" style={{ margin: '0 0 12px', fontSize: 13 }}>
-                  Share your code or invite link. When a friend enters it after joining, both of you receive +2 days of access.
-                </p>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <div
-                    className="mono"
-                    style={{
-                      flex: '1 1 240px',
-                      padding: '9px 12px',
-                      borderRadius: 8,
-                      background: 'var(--input-bg)',
-                      border: '1px solid var(--border)',
-                      fontSize: 12.5,
-                      color: 'var(--text-primary)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {`${window.location.origin}/?ref=${user.referralCode}`}
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => {
-                      const link = `${window.location.origin}/?ref=${user.referralCode}`;
-                      if (navigator.clipboard?.writeText) {
-                        navigator.clipboard.writeText(link).catch(() => {});
-                      }
-                      setRefCopied(true);
-                      showToast(`Copied invite link (${user.referralCode})`);
-                      setTimeout(() => setRefCopied(false), 2000);
-                    }}
-                  >
-                    {refCopied ? <Check size={13} color="var(--success)" /> : <Copy size={13} />}
-                    {refCopied ? 'Copied' : `Copy (${user.referralCode})`}
-                  </button>
-                </div>
-              </section>
-            )}
-
             {/* Standalone DM Auto-Responder (Premium, Collapsible Dropdown) */}
             <section className="card anim-fade-up" data-tour="auto-responder" style={{ padding: 0, overflow: 'hidden' }}>
               <button
@@ -1961,6 +1909,88 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
         open={showTutorial && activeTab === 'dashboard' && !initialLoading}
         onClose={() => toggleTutorial(false)}
       />
+
+      {user.referralCode && (
+        <button
+          type="button"
+          className="floating-gift-btn"
+          onClick={() => setShowReferralModal(true)}
+          title="Refer & Earn (+2 Days / Invite)"
+          aria-label="Open Refer & Earn rewards"
+        >
+          <Gift size={22} />
+        </button>
+      )}
+
+      {showReferralModal && user.referralCode && (
+        <div className="modal-backdrop" onClick={() => setShowReferralModal(false)}>
+          <div className="modal-panel anim-fade-up" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ marginBottom: 12 }}>
+              <div>
+                <div className="pill-tag" style={{ marginBottom: 6 }}>
+                  <Gift size={12} color="var(--primary)" />
+                  {user.referralCount || 0} invited · {(user.referralCount || 0) * 2} bonus days
+                </div>
+                <h3 className="modal-title">Refer &amp; Earn (+2 Days / Invite)</h3>
+                <p className="modal-desc">
+                  Share your code or invite link. When a friend enters it after joining, both of you receive +2 days of access.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setShowReferralModal(false)}
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div
+                className="mono"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'var(--input-bg)',
+                  border: '1px solid var(--border)',
+                  fontSize: 12.5,
+                  color: 'var(--text-primary)',
+                  wordBreak: 'break-all',
+                }}
+              >
+                {`${window.location.origin}/?ref=${user.referralCode}`}
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  onClick={() => {
+                    const link = `${window.location.origin}/?ref=${user.referralCode}`;
+                    if (navigator.clipboard?.writeText) {
+                      navigator.clipboard.writeText(link).catch(() => {});
+                    }
+                    setRefCopied(true);
+                    showToast(`Copied invite link (${user.referralCode})`);
+                    setTimeout(() => setRefCopied(false), 2000);
+                  }}
+                >
+                  {refCopied ? <Check size={14} /> : <Copy size={14} />}
+                  {refCopied ? 'Copied!' : `Copy Link (${user.referralCode})`}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setShowReferralModal(false)}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {!isAdmin && !user.referralPrompted && !user.referredBy && (
         <div className="modal-backdrop">
