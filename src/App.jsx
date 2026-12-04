@@ -96,7 +96,7 @@ export function App() {
   const [user, setUser] = useState(() => getStoredAuth().user);
   const [checking, setChecking] = useState(true);
   const [page, setPage] = useState(() => getPageFromPath());
-  const [adminTab, setAdminTab] = useState('users');
+  const [adminTab, setAdminTab] = useState('overview');
 
   const navigate = useCallback((targetPage) => {
     const nextPath = PAGE_TO_PATH[targetPage] || '/';
@@ -235,24 +235,17 @@ export function App() {
               <nav className="nav-links">
                 <button
                   type="button"
-                  className={`nav-pill ${adminTab === 'tickets' ? 'active' : ''}`}
-                  onClick={() => setAdminTab('tickets')}
+                  className={`nav-pill ${adminTab === 'overview' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('overview')}
                 >
-                  Tickets
+                  Overview
                 </button>
                 <button
                   type="button"
                   className={`nav-pill ${adminTab === 'users' ? 'active' : ''}`}
                   onClick={() => setAdminTab('users')}
                 >
-                  Users &amp; Invites
-                </button>
-                <button
-                  type="button"
-                  className={`nav-pill ${adminTab === 'monitor' ? 'active' : ''}`}
-                  onClick={() => setAdminTab('monitor')}
-                >
-                  Live Monitor
+                  Users
                 </button>
                 <button
                   type="button"
@@ -260,6 +253,27 @@ export function App() {
                   onClick={() => setAdminTab('referrals')}
                 >
                   Referrals
+                </button>
+                <button
+                  type="button"
+                  className={`nav-pill ${adminTab === 'proxies' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('proxies')}
+                >
+                  Proxies
+                </button>
+                <button
+                  type="button"
+                  className={`nav-pill ${adminTab === 'monitor' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('monitor')}
+                >
+                  Monitor
+                </button>
+                <button
+                  type="button"
+                  className={`nav-pill ${adminTab === 'tickets' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('tickets')}
+                >
+                  Tickets
                 </button>
               </nav>
             </div>
@@ -280,24 +294,17 @@ export function App() {
           <div className="mobile-nav">
             <button
               type="button"
-              className={`nav-pill ${adminTab === 'tickets' ? 'active' : ''}`}
-              onClick={() => setAdminTab('tickets')}
+              className={`nav-pill ${adminTab === 'overview' ? 'active' : ''}`}
+              onClick={() => setAdminTab('overview')}
             >
-              Tickets
+              Overview
             </button>
             <button
               type="button"
               className={`nav-pill ${adminTab === 'users' ? 'active' : ''}`}
               onClick={() => setAdminTab('users')}
             >
-              Users &amp; Invites
-            </button>
-            <button
-              type="button"
-              className={`nav-pill ${adminTab === 'monitor' ? 'active' : ''}`}
-              onClick={() => setAdminTab('monitor')}
-            >
-              Live Monitor
+              Users
             </button>
             <button
               type="button"
@@ -306,9 +313,30 @@ export function App() {
             >
               Referrals
             </button>
+            <button
+              type="button"
+              className={`nav-pill ${adminTab === 'proxies' ? 'active' : ''}`}
+              onClick={() => setAdminTab('proxies')}
+            >
+              Proxies
+            </button>
+            <button
+              type="button"
+              className={`nav-pill ${adminTab === 'monitor' ? 'active' : ''}`}
+              onClick={() => setAdminTab('monitor')}
+            >
+              Monitor
+            </button>
+            <button
+              type="button"
+              className={`nav-pill ${adminTab === 'tickets' ? 'active' : ''}`}
+              onClick={() => setAdminTab('tickets')}
+            >
+              Tickets
+            </button>
           </div>
         </header>
-        <main className="main-container" style={{ maxWidth: 1120 }}>
+        <main className="main-container" style={{ maxWidth: 1200 }}>
           <ErrorBoundary>
             <AdminPanel activeTab={adminTab} onTabChange={setAdminTab} />
           </ErrorBoundary>

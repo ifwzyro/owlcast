@@ -103,6 +103,9 @@ export const api = {
   adminGetReferrals: () => request('/api/admin/referrals'),
   adminUpdateReferrals: (payload) =>
     request('/api/admin/referrals', { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminGetProxies: () => request('/api/admin/proxies'),
+  adminUpdateProxies: (payload) =>
+    request('/api/admin/proxies', { method: 'POST', body: JSON.stringify(payload), timeoutMs: 45000 }),
   getDashboard: () => request('/api/dashboard'),
   getAccounts: () => request('/api/accounts'),
   addAccount: (token) =>

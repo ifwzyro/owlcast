@@ -295,3 +295,126 @@ func TestAdminReferralCustomization(t *testing.T) {
 		t.Fatalf("unexpected referral edges: %+v", adminRefRes.Referrals)
 	}
 }
+
+func TestAdminProxiesAndFunnelStats(t *testing.T) {
+	tmp := t.TempDir()
+	cryptoMgr, err := NewCryptoManager(tmp)
+	if err != nil {
+		t.Fatalf("NewCryptoManager: %v", err)
+	}
+	store := &Store{
+		dbPath: filepath.Join(tmp, "db.json"),
+	}
+	now := time.Now().UTC()
+	adminUser := User{
+		ID:        "admin-1",
+		Email:     "altzyroop@gmail.com",
+		Name:      "Admin",
+		Role:      "admin",
+		Plan:      "ADMIN",
+		CreatedAt: now.Format(time.RFC3339),
+	}
+	trialUser := User{
+		ID:            "trial-1",
+		Email:         "trial1@example.com",
+		Name:          "Trial1",
+		Role:          "user",
+		Plan:          "TRIAL",
+		ExpiresAt:     now.Add(5 * 24 * time.Hour).Format(time.RFC3339),
+		ReferralCode:  "OWL-TRIAL1",
+		ReferralCount: 3,
+		CreatedAt:     now.Format(time.RFC3339),
+	}
+	paidUser := User{
+		ID:        "paid-1",
+		Email:     "paid1@example.com",
+		Name:      "Paid1",
+		Role:      "user",
+		Plan:      "PREMIUM",
+		ExpiresAt: now.Add(14 * 24 * time.Hour).Format(time.RFC3339),
+		CreatedAt: now.Add(-48 * time.Hour).Format(time.RFC3339),
+	}
+	if err := store.Update(func(db *Database) {
+		db.Users = []User{adminUser, trialUser, paidUser}
+		db.Campaigns = []Campaign{
+			{ID: "camp-1", UserID: "trial-1", Name: "Promo", Status: "paused", SentCount: 420},
+		}
+	}); err != nil {
+		t.Fatalf("seed db: %v", err)
+	}
+
+	srv := &Server{
+		store:         store,
+		crypto:        cryptoMgr,
+		engine:        NewSenderEngine(store, cryptoMgr),
+		globalLimiter: NewRateLimiter(1000, 1000),
+		authLimiter:   NewRateLimiter(1000, 1000),
+	}
+	h := srv.Router(false)
+
+	tokAdmin, _ := cryptoMgr.SignToken(adminUser.ID, "127.0.0.1", 24*time.Hour)
+	tokTrial, _ := cryptoMgr.SignToken(trialUser.ID, "127.0.0.1", 24*time.Hour)
+
+	// 1. /api/auth/me includes totalMessagesSent
+	rMe := doReq(h, http.MethodGet, "/api/auth/me", tokTrial, nil)
+	if rMe.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/auth/me, got %d", rMe.Code)
+	}
+	var meRes struct {
+		TotalMessagesSent int `json:"totalMessagesSent"`
+	}
+	_ = json.Unmarshal(rMe.Body.Bytes(), &meRes)
+	if meRes.TotalMessagesSent != 420 {
+		t.Fatalf("expected totalMessagesSent 420, got %d", meRes.TotalMessagesSent)
+	}
+
+	// 2. /api/admin/users includes funnel and topReferrers
+	rAdmin := doReq(h, http.MethodGet, "/api/admin/users", tokAdmin, nil)
+	if rAdmin.Code != http.StatusOK {
+		t.Fatalf("expected 200 on /api/admin/users, got %d", rAdmin.Code)
+	}
+	var adminRes struct {
+		Funnel struct {
+			DailyActiveTrials int     `json:"dailyActiveTrials"`
+			ActiveTrials      int     `json:"activeTrials"`
+			PaidUsers         int     `json:"paidUsers"`
+			ConversionRate    float64 `json:"conversionRate"`
+		} `json:"funnel"`
+		TopReferrers []struct {
+			ID            string `json:"id"`
+			ReferralCount int    `json:"referralCount"`
+		} `json:"topReferrers"`
+	}
+	_ = json.Unmarshal(rAdmin.Body.Bytes(), &adminRes)
+	if adminRes.Funnel.DailyActiveTrials != 1 || adminRes.Funnel.PaidUsers != 1 || adminRes.Funnel.ConversionRate != 50.0 {
+		t.Fatalf("unexpected funnel stats: %+v", adminRes.Funnel)
+	}
+	if len(adminRes.TopReferrers) != 1 || adminRes.TopReferrers[0].ID != "trial-1" {
+		t.Fatalf("unexpected topReferrers: %+v", adminRes.TopReferrers)
+	}
+
+	// 3. /api/admin/proxies add + remove
+	rAdd := doReq(h, http.MethodPost, "/api/admin/proxies", tokAdmin, map[string]string{
+		"action":  "add",
+		"proxies": "1.2.3.4:8080:u:p",
+	})
+	if rAdd.Code != http.StatusOK {
+		t.Fatalf("expected 200 adding proxy, got %d (%s)", rAdd.Code, rAdd.Body.String())
+	}
+	var addRes struct {
+		Added int `json:"added"`
+		Total int `json:"total"`
+	}
+	_ = json.Unmarshal(rAdd.Body.Bytes(), &addRes)
+	if addRes.Added != 1 || addRes.Total != len(defaultRESTProxies)+1 {
+		t.Fatalf("unexpected proxy add result: %+v", addRes)
+	}
+
+	rRem := doReq(h, http.MethodPost, "/api/admin/proxies", tokAdmin, map[string]string{
+		"action": "remove",
+		"entry":  "1.2.3.4:8080:u:p",
+	})
+	if rRem.Code != http.StatusOK {
+		t.Fatalf("expected 200 removing proxy, got %d (%s)", rRem.Code, rRem.Body.String())
+	}
+}

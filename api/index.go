@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -470,6 +471,8 @@ type Database struct {
 	Tickets            []Ticket         `json:"tickets"`
 	ReferralRewardDays int              `json:"referralRewardDays,omitempty"`
 	ReferralMaxCount   int              `json:"referralMaxCount,omitempty"`
+	Proxies            []string         `json:"proxies,omitempty"`
+	ProxiesInitialized bool             `json:"proxiesInitialized,omitempty"`
 }
 
 func getReferralConfig(db Database) (int, int) {
@@ -840,24 +843,34 @@ func parseRESTProxyURL(raw string) (*url.URL, error) {
 	return nil, fmt.Errorf("unsupported proxy format")
 }
 
-func buildProxyClients() []*http.Client {
-	rawList := defaultRESTProxies
-	if env := strings.TrimSpace(os.Getenv("PROXY_POOL")); env != "" {
-		var custom []string
-		for _, item := range strings.FieldsFunc(env, func(r rune) bool {
-			return r == ',' || r == '\n' || r == ';'
-		}) {
-			if t := strings.TrimSpace(item); t != "" {
-				custom = append(custom, t)
-			}
-		}
-		if len(custom) > 0 {
-			rawList = custom
-		}
-	}
+type ProxyHealthResult struct {
+	Entry     string `json:"entry"`
+	Host      string `json:"host"`
+	HasAuth   bool   `json:"hasAuth"`
+	OK        bool   `json:"ok"`
+	Status    int    `json:"status"`
+	LatencyMs int64  `json:"latencyMs"`
+	Error     string `json:"error,omitempty"`
+}
+
+type ProxyHealthSummary struct {
+	Total        int                   `json:"total"`
+	Healthy      int                   `json:"healthy"`
+	Failed       int                   `json:"failed"`
+	AvgLatencyMs int64                 `json:"avgLatencyMs"`
+	CheckedAt    string                `json:"checkedAt"`
+	Results      []ProxyHealthResult   `json:"results"`
+}
+
+func buildProxyClientsFromList(rawList []string) ([]string, []*http.Client) {
+	var entries []string
 	var clients []*http.Client
 	for _, entry := range rawList {
-		u, err := parseRESTProxyURL(entry)
+		trimmed := strings.TrimSpace(entry)
+		if trimmed == "" {
+			continue
+		}
+		u, err := parseRESTProxyURL(trimmed)
 		if err != nil || u == nil {
 			continue
 		}
@@ -868,19 +881,55 @@ func buildProxyClients() []*http.Client {
 			IdleConnTimeout:     90 * time.Second,
 			TLSHandshakeTimeout: 10 * time.Second,
 		}
+		entries = append(entries, trimmed)
 		clients = append(clients, &http.Client{
 			Transport: tr,
 			Timeout:   15 * time.Second,
 		})
 	}
-	return clients
+	return entries, clients
+}
+
+func resolveInitialProxyList(store *Store) []string {
+	if env := strings.TrimSpace(os.Getenv("PROXY_POOL")); env != "" {
+		var custom []string
+		for _, item := range strings.FieldsFunc(env, func(r rune) bool {
+			return r == ',' || r == '\n' || r == ';'
+		}) {
+			if t := strings.TrimSpace(item); t != "" {
+				custom = append(custom, t)
+			}
+		}
+		if len(custom) > 0 {
+			return custom
+		}
+	}
+	if store != nil {
+		var dbProxies []string
+		var initialized bool
+		store.Read(func(db Database) {
+			initialized = db.ProxiesInitialized
+			if len(db.Proxies) > 0 {
+				dbProxies = append(dbProxies, db.Proxies...)
+			}
+		})
+		if initialized {
+			return dbProxies
+		}
+	}
+	out := make([]string, len(defaultRESTProxies))
+	copy(out, defaultRESTProxies)
+	return out
 }
 
 type SenderEngine struct {
-	store        *Store
-	crypto       *CryptoManager
-	httpClient   *http.Client
-	proxyClients []*http.Client
+	store           *Store
+	crypto          *CryptoManager
+	httpClient      *http.Client
+	proxyMu         sync.RWMutex
+	proxyEntries    []string
+	proxyClients    []*http.Client
+	lastProxyHealth *ProxyHealthSummary
 
 	locksMu     sync.Mutex
 	active      map[string]bool
@@ -895,7 +944,7 @@ type SenderEngine struct {
 }
 
 func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
-	proxyClients := buildProxyClients()
+	entries, proxyClients := buildProxyClientsFromList(resolveInitialProxyList(store))
 	if len(proxyClients) > 0 {
 		log.Printf("Owlcast REST proxy pool ready (%d pooled proxies, Gateway stays direct)", len(proxyClients))
 	}
@@ -905,6 +954,7 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+		proxyEntries:  entries,
 		proxyClients:  proxyClients,
 		active:        make(map[string]bool),
 		gates:         make(map[string]*AccountGate),
@@ -913,8 +963,114 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 	}
 }
 
+func (e *SenderEngine) ReloadProxies(rawList []string) {
+	entries, clients := buildProxyClientsFromList(rawList)
+	e.proxyMu.Lock()
+	e.proxyEntries = entries
+	e.proxyClients = clients
+	e.lastProxyHealth = nil
+	e.proxyMu.Unlock()
+}
+
+func (e *SenderEngine) GetProxyEntries() ([]string, *ProxyHealthSummary) {
+	e.proxyMu.RLock()
+	defer e.proxyMu.RUnlock()
+	entries := make([]string, len(e.proxyEntries))
+	copy(entries, e.proxyEntries)
+	return entries, e.lastProxyHealth
+}
+
+func maskProxyEntry(raw string) (host string, hasAuth bool) {
+	u, err := parseRESTProxyURL(raw)
+	if err != nil || u == nil {
+		return raw, false
+	}
+	return u.Host, u.User != nil
+}
+
+func (e *SenderEngine) CheckProxies(ctx context.Context) ProxyHealthSummary {
+	e.proxyMu.RLock()
+	entries := make([]string, len(e.proxyEntries))
+	copy(entries, e.proxyEntries)
+	clients := make([]*http.Client, len(e.proxyClients))
+	copy(clients, e.proxyClients)
+	e.proxyMu.RUnlock()
+
+	results := make([]ProxyHealthResult, len(entries))
+	sem := make(chan struct{}, 15)
+	var wg sync.WaitGroup
+
+	for i := range entries {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			host, hasAuth := maskProxyEntry(entries[idx])
+			res := ProxyHealthResult{
+				Entry:   entries[idx],
+				Host:    host,
+				HasAuth: hasAuth,
+			}
+			pCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
+			defer cancel()
+			req, err := http.NewRequestWithContext(pCtx, http.MethodGet, discordAPIBase+"/gateway", nil)
+			if err != nil {
+				res.Error = err.Error()
+				results[idx] = res
+				return
+			}
+			start := time.Now()
+			resp, err := clients[idx].Do(req)
+			res.LatencyMs = time.Since(start).Milliseconds()
+			if err != nil {
+				res.Error = err.Error()
+				results[idx] = res
+				return
+			}
+			_ = resp.Body.Close()
+			res.Status = resp.StatusCode
+			res.OK = resp.StatusCode >= 200 && resp.StatusCode < 500
+			if !res.OK {
+				res.Error = fmt.Sprintf("HTTP %d", resp.StatusCode)
+			}
+			results[idx] = res
+		}(i)
+	}
+	wg.Wait()
+
+	var healthy int
+	var totalLatency int64
+	for _, r := range results {
+		if r.OK {
+			healthy++
+			totalLatency += r.LatencyMs
+		}
+	}
+	var avgLatency int64
+	if healthy > 0 {
+		avgLatency = totalLatency / int64(healthy)
+	}
+	summary := ProxyHealthSummary{
+		Total:        len(results),
+		Healthy:      healthy,
+		Failed:       len(results) - healthy,
+		AvgLatencyMs: avgLatency,
+		CheckedAt:    time.Now().UTC().Format(time.RFC3339),
+		Results:      results,
+	}
+	e.proxyMu.Lock()
+	e.lastProxyHealth = &summary
+	e.proxyMu.Unlock()
+	return summary
+}
+
 func (e *SenderEngine) restClientForAccount(accountID string) *http.Client {
-	if len(e.proxyClients) == 0 || accountID == "" {
+	e.proxyMu.RLock()
+	clients := e.proxyClients
+	e.proxyMu.RUnlock()
+	if len(clients) == 0 || accountID == "" {
 		return e.httpClient
 	}
 	var h uint32 = 2166136261
@@ -922,7 +1078,7 @@ func (e *SenderEngine) restClientForAccount(accountID string) *http.Client {
 		h ^= uint32(accountID[i])
 		h *= 16777619
 	}
-	return e.proxyClients[int(h)%len(e.proxyClients)]
+	return clients[int(h)%len(clients)]
 }
 
 func (e *SenderEngine) doDiscordREST(accountID string, req *http.Request) (*http.Response, error) {
@@ -967,13 +1123,16 @@ func (e *SenderEngine) VerifyToken(ctx context.Context, rawToken string) Discord
 	}
 
 	resp, err := doVerify(e.httpClient)
-	if err != nil && len(e.proxyClients) > 0 && ctx.Err() == nil {
+	e.proxyMu.RLock()
+	pClients := e.proxyClients
+	e.proxyMu.RUnlock()
+	if err != nil && len(pClients) > 0 && ctx.Err() == nil {
 		// Fallback through a pooled proxy if direct verification timed out or failed.
-		idx := int(time.Now().UnixNano()) % len(e.proxyClients)
+		idx := int(time.Now().UnixNano()) % len(pClients)
 		if idx < 0 {
 			idx = -idx
 		}
-		if proxyResp, proxyErr := doVerify(e.proxyClients[idx]); proxyErr == nil {
+		if proxyResp, proxyErr := doVerify(pClients[idx]); proxyErr == nil {
 			resp = proxyResp
 			err = nil
 		}
@@ -2910,12 +3069,20 @@ func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Reque
 	ip := ClientIP(r)
 	isAdmin := strings.EqualFold(matched.Email, AdminEmail) || matched.Role == "admin"
 	if matched.Revoked || isUserExpired(matched) {
+		trialSent := 0
+		s.store.Read(func(db Database) {
+			for _, c := range db.Campaigns {
+				if c.UserID == matched.ID {
+					trialSent += c.SentCount
+				}
+			}
+		})
 		if isUserExpired(matched) {
 			go revokeExpiredUsers(s.store)
-			http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("trial_expired"), http.StatusFound)
+			http.Redirect(w, r, fmt.Sprintf("/login?oauth_error=%s&trial_sent=%d", url.QueryEscape("trial_expired"), trialSent), http.StatusFound)
 			return
 		}
-		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("trial_revoked"), http.StatusFound)
+		http.Redirect(w, r, fmt.Sprintf("/login?oauth_error=%s&trial_sent=%d", url.QueryEscape("trial_revoked"), trialSent), http.StatusFound)
 		return
 	}
 	if !isAdmin && matched.BoundIP != "" && matched.BoundIP != ip {
@@ -2954,12 +3121,19 @@ func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, user *User) {
 		})
 	}
 	rewardDays := 2
+	totalMessagesSent := 0
 	s.store.Read(func(db Database) {
 		rewardDays, _ = getReferralConfig(db)
+		for _, c := range db.Campaigns {
+			if c.UserID == u.ID {
+				totalMessagesSent += c.SentCount
+			}
+		}
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":               u.Public(),
 		"referralRewardDays": rewardDays,
+		"totalMessagesSent":  totalMessagesSent,
 	})
 }
 
@@ -3295,6 +3469,161 @@ func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request, user 
 	writeJSON(w, http.StatusOK, map[string]any{"user": updated.Public()})
 }
 
+func (s *Server) handleAdminProxies(w http.ResponseWriter, r *http.Request, admin *User) {
+	type proxyItem struct {
+		Entry   string `json:"entry"`
+		Host    string `json:"host"`
+		HasAuth bool   `json:"hasAuth"`
+	}
+	buildProxyView := func(entries []string) []proxyItem {
+		out := make([]proxyItem, 0, len(entries))
+		for _, e := range entries {
+			host, hasAuth := maskProxyEntry(e)
+			out = append(out, proxyItem{Entry: e, Host: host, HasAuth: hasAuth})
+		}
+		return out
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		entries, summary := s.engine.GetProxyEntries()
+		writeJSON(w, http.StatusOK, map[string]any{
+			"total":       len(entries),
+			"proxies":     buildProxyView(entries),
+			"lastHealth":  summary,
+		})
+
+	case http.MethodPost:
+		var body struct {
+			Action  string `json:"action"`
+			Proxies string `json:"proxies"`
+			Entry   string `json:"entry"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<18)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		switch body.Action {
+		case "check":
+			summary := s.engine.CheckProxies(r.Context())
+			entries, _ := s.engine.GetProxyEntries()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"total":      len(entries),
+				"proxies":    buildProxyView(entries),
+				"lastHealth": summary,
+			})
+
+		case "add":
+			lines := strings.FieldsFunc(body.Proxies, func(rn rune) bool {
+				return rn == '\n' || rn == '\r' || rn == ',' || rn == ';'
+			})
+			var validNew []string
+			var invalidCount int
+			for _, ln := range lines {
+				t := strings.TrimSpace(ln)
+				if t == "" {
+					continue
+				}
+				if u, err := parseRESTProxyURL(t); err != nil || u == nil {
+					invalidCount++
+					continue
+				}
+				validNew = append(validNew, t)
+			}
+			if len(validNew) == 0 {
+				writeError(w, http.StatusBadRequest, "No valid proxies found. Use ip:port:user:pass, ip:port, or http://user:pass@ip:port.")
+				return
+			}
+			var updatedList []string
+			added := 0
+			_ = s.store.Update(func(db *Database) {
+				if !db.ProxiesInitialized {
+					db.Proxies = append([]string{}, defaultRESTProxies...)
+					db.ProxiesInitialized = true
+				}
+				seen := make(map[string]bool, len(db.Proxies))
+				for _, p := range db.Proxies {
+					seen[strings.TrimSpace(p)] = true
+				}
+				for _, p := range validNew {
+					if !seen[p] {
+						db.Proxies = append(db.Proxies, p)
+						seen[p] = true
+						added++
+					}
+				}
+				updatedList = append([]string{}, db.Proxies...)
+			})
+			s.engine.ReloadProxies(updatedList)
+			entries, summary := s.engine.GetProxyEntries()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"added":      added,
+				"invalid":    invalidCount,
+				"total":      len(entries),
+				"proxies":    buildProxyView(entries),
+				"lastHealth": summary,
+			})
+
+		case "remove":
+			target := strings.TrimSpace(body.Entry)
+			if target == "" {
+				writeError(w, http.StatusBadRequest, "Proxy entry is required")
+				return
+			}
+			var updatedList []string
+			removed := false
+			_ = s.store.Update(func(db *Database) {
+				if !db.ProxiesInitialized {
+					db.Proxies = append([]string{}, defaultRESTProxies...)
+					db.ProxiesInitialized = true
+				}
+				filtered := make([]string, 0, len(db.Proxies))
+				for _, p := range db.Proxies {
+					if strings.TrimSpace(p) == target {
+						removed = true
+						continue
+					}
+					filtered = append(filtered, p)
+				}
+				db.Proxies = filtered
+				updatedList = append([]string{}, db.Proxies...)
+			})
+			if !removed {
+				writeError(w, http.StatusNotFound, "Proxy not found in pool")
+				return
+			}
+			s.engine.ReloadProxies(updatedList)
+			entries, summary := s.engine.GetProxyEntries()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"total":      len(entries),
+				"proxies":    buildProxyView(entries),
+				"lastHealth": summary,
+			})
+
+		case "reset":
+			var updatedList []string
+			_ = s.store.Update(func(db *Database) {
+				db.Proxies = append([]string{}, defaultRESTProxies...)
+				db.ProxiesInitialized = true
+				updatedList = append([]string{}, db.Proxies...)
+			})
+			s.engine.ReloadProxies(updatedList)
+			entries, summary := s.engine.GetProxyEntries()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"total":      len(entries),
+				"proxies":    buildProxyView(entries),
+				"lastHealth": summary,
+			})
+
+		default:
+			writeError(w, http.StatusBadRequest, "Unsupported proxy action")
+		}
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
+}
+
 func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin *User) {
 	switch r.Method {
 	case http.MethodGet:
@@ -3323,7 +3652,31 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin 
 			"totalMessagesSent": 0,
 			"openTickets":       0,
 		}
+		type topReferrerSummary struct {
+			ID              string `json:"id"`
+			Name            string `json:"name"`
+			Email           string `json:"email"`
+			DiscordUsername string `json:"discordUsername,omitempty"`
+			ReferralCode    string `json:"referralCode"`
+			ReferralCount   int    `json:"referralCount"`
+			BonusDays       int    `json:"bonusDays"`
+		}
+		var topReferrers []topReferrerSummary
+		funnel := map[string]any{
+			"dailyActiveTrials": 0,
+			"activeTrials":      0,
+			"expiredTrials":     0,
+			"totalTrials":       0,
+			"paidUsers":         0,
+			"conversionRate":    0.0,
+		}
+		now := time.Now().UTC()
+		dailyActiveTrials := 0
+		activeTrials := 0
+		expiredTrials := 0
+		paidUsers := 0
 		s.store.Read(func(db Database) {
+			rewardDays, _ := getReferralConfig(db)
 			emailByID := make(map[string]string, len(db.Users))
 			accNameByID := make(map[string]string, len(db.Accounts))
 			for _, u := range db.Users {
@@ -3339,6 +3692,31 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin 
 					if strings.EqualFold(u.Plan, "PREMIUM") {
 						stats["premiumUsers"]++
 					}
+					if strings.EqualFold(u.Plan, "PREMIUM") || strings.EqualFold(u.Plan, "INVITED") {
+						if !u.Revoked && !isUserExpired(u) {
+							paidUsers++
+						}
+					} else if strings.EqualFold(u.Plan, "TRIAL") || strings.EqualFold(u.Plan, "FREE") {
+						if u.Revoked || isUserExpired(u) {
+							expiredTrials++
+						} else {
+							activeTrials++
+							if ts, err := time.Parse(time.RFC3339, u.CreatedAt); err == nil && now.Sub(ts) <= 24*time.Hour {
+								dailyActiveTrials++
+							}
+						}
+					}
+				}
+				if u.ReferralCount > 0 {
+					topReferrers = append(topReferrers, topReferrerSummary{
+						ID:              u.ID,
+						Name:            u.Name,
+						Email:           u.Email,
+						DiscordUsername: u.DiscordUsername,
+						ReferralCode:    u.ReferralCode,
+						ReferralCount:   u.ReferralCount,
+						BonusDays:       u.ReferralCount * rewardDays,
+					})
 				}
 			}
 			for _, a := range db.Accounts {
@@ -3385,12 +3763,39 @@ func (s *Server) handleAdminUsers(w http.ResponseWriter, r *http.Request, admin 
 		if recentLogs == nil {
 			recentLogs = []ActivityLog{}
 		}
+		sort.Slice(topReferrers, func(i, j int) bool {
+			if topReferrers[i].ReferralCount != topReferrers[j].ReferralCount {
+				return topReferrers[i].ReferralCount > topReferrers[j].ReferralCount
+			}
+			return topReferrers[i].BonusDays > topReferrers[j].BonusDays
+		})
+		if len(topReferrers) > 10 {
+			topReferrers = topReferrers[:10]
+		}
+		if topReferrers == nil {
+			topReferrers = []topReferrerSummary{}
+		}
+		totalTrials := activeTrials + expiredTrials
+		denom := totalTrials + paidUsers
+		convRate := 0.0
+		if denom > 0 {
+			convRate = float64(int(float64(paidUsers)*1000.0/float64(denom)+0.5)) / 10.0
+		}
+		funnel["dailyActiveTrials"] = dailyActiveTrials
+		funnel["activeTrials"] = activeTrials
+		funnel["expiredTrials"] = expiredTrials
+		funnel["totalTrials"] = totalTrials
+		funnel["paidUsers"] = paidUsers
+		funnel["conversionRate"] = convRate
+
 		writeJSON(w, http.StatusOK, map[string]any{
-			"users":      users,
-			"adminIp":    ClientIP(r),
-			"stats":      stats,
-			"campaigns":  campaigns,
-			"recentLogs": recentLogs,
+			"users":        users,
+			"adminIp":      ClientIP(r),
+			"stats":        stats,
+			"funnel":       funnel,
+			"topReferrers": topReferrers,
+			"campaigns":    campaigns,
+			"recentLogs":   recentLogs,
 		})
 
 	case http.MethodPost:
@@ -5158,6 +5563,7 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/admin/users", s.withAdmin(s.handleAdminUsers))
 	mux.HandleFunc("/api/admin/users/", s.withAdmin(s.handleAdminUserByID))
 	mux.HandleFunc("/api/admin/referrals", s.withAdmin(s.handleAdminReferrals))
+	mux.HandleFunc("/api/admin/proxies", s.withAdmin(s.handleAdminProxies))
 	mux.HandleFunc("/api/admin/campaigns/", s.withAdmin(s.handleAdminCampaignByID))
 	mux.HandleFunc("/api/admin/tickets", s.withAdmin(s.handleAdminTickets))
 	mux.HandleFunc("/api/admin/tickets/", s.withAdmin(s.handleAdminTicketByID))

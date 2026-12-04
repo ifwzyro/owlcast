@@ -19,6 +19,15 @@ export function LoginView({ onSuccess, onNavigate }) {
   const [turnstileSiteKey, setTurnstileSiteKey] = useState('');
   const [turnstileToken, setTurnstileToken] = useState('');
   const [loading, setLoading] = useState(false);
+  const [trialSent] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const val = Number.parseInt(params.get('trial_sent') || '0', 10);
+      return Number.isFinite(val) && val > 0 ? val : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [error, setError] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -113,7 +122,9 @@ export function LoginView({ onSuccess, onNavigate }) {
               7-Day Free Trial Ended
             </div>
             <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              If you liked Owlcast and enjoyed its free trial, buy a subscription by creating a ticket in our Discord server.
+              {trialSent > 0
+                ? `You sent ${trialSent.toLocaleString()} messages during your trial — keep your campaigns running by opening a ticket in our Discord server.`
+                : 'If you liked Owlcast and enjoyed its free trial, buy a subscription by creating a ticket in our Discord server.'}
             </div>
             <a
               href="https://discord.gg/pPADBjhCas"

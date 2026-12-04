@@ -477,6 +477,10 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
       : 0;
   const trialDaysLeft = Math.floor(trialMsLeft / 86_400_000);
   const trialHoursLeft = Math.floor((trialMsLeft % 86_400_000) / 3_600_000);
+  const trialTotalHoursLeft = Math.floor(trialMsLeft / 3_600_000);
+  const trialMinsLeft = Math.floor((trialMsLeft % 3_600_000) / 60_000);
+  const isTrialFinal48h = isTrial && Boolean(user.expiresAt) && trialMsLeft > 0 && trialMsLeft <= 48 * 3_600_000;
+  const isTrialExpiredNow = isTrial && (Boolean(user.revoked) || (Boolean(user.expiresAt) && trialMsLeft === 0));
   const hasLimit = dailyLimit > 0;
   const dailyPct = hasLimit ? Math.min(100, Math.round((dailySent / dailyLimit) * 100)) : 100;
   const step1Done = accounts.length > 0;
@@ -714,7 +718,103 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           </div>
         ) : activeTab === 'dashboard' && (
           <>
-            {isTrial && (
+            {isTrialExpiredNow ? (
+              <section
+                className="card anim-fade-up"
+                style={{
+                  padding: '18px 20px',
+                  borderColor: 'rgba(245, 158, 11, 0.35)',
+                  background: 'rgba(245, 158, 11, 0.06)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 14,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14.5, color: '#fbbf24' }}>
+                    Your 7-Day Free Trial Has Ended
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 4 }}>
+                    {totalSent > 0
+                      ? `You sent ${totalSent.toLocaleString()} messages during your trial — keep your campaigns running by opening a ticket in Discord.`
+                      : 'If you liked Owlcast and enjoyed its free trial, buy a subscription by creating a ticket in our Discord server.'}
+                  </div>
+                </div>
+                <a
+                  href={DISCORD_INVITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Crown size={13} />
+                  Open Ticket in Discord
+                </a>
+              </section>
+            ) : isTrialFinal48h ? (
+              <section
+                className="card anim-fade-up"
+                style={{
+                  padding: '14px 18px',
+                  borderColor: 'rgba(245, 158, 11, 0.28)',
+                  background: 'linear-gradient(90deg, rgba(245, 158, 11, 0.08), rgba(74, 131, 255, 0.05))',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span
+                      className="pill-tag"
+                      style={{
+                        marginBottom: 0,
+                        background: 'rgba(245, 158, 11, 0.14)',
+                        borderColor: 'rgba(245, 158, 11, 0.35)',
+                        color: '#fbbf24',
+                      }}
+                    >
+                      Trial Ending Soon · {trialTotalHoursLeft}h {trialMinsLeft}m left
+                    </span>
+                    <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                      {totalSent > 0
+                        ? `You've sent ${totalSent.toLocaleString()} messages during your trial — keep your campaigns running seamlessly.`
+                        : 'Enjoying your free trial? Upgrade anytime to keep your campaigns running without interruption.'}
+                    </span>
+                  </div>
+                  <a
+                    href={DISCORD_INVITE_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary btn-sm"
+                    style={{ textDecoration: 'none', flexShrink: 0 }}
+                  >
+                    <Crown size={13} />
+                    Buy Subscription in Discord
+                  </a>
+                </div>
+                <div
+                  style={{
+                    height: 4,
+                    borderRadius: 999,
+                    background: 'rgba(255, 255, 255, 0.08)',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: `${Math.max(4, Math.min(100, Math.round((trialMsLeft / (48 * 3_600_000)) * 100)))}%`,
+                      background: 'linear-gradient(90deg, #f59e0b, #4A83FF)',
+                      borderRadius: 999,
+                      transition: 'width 0.4s ease',
+                    }}
+                  />
+                </div>
+              </section>
+            ) : isTrial && (
               <section
                 className="card anim-fade-up"
                 style={{

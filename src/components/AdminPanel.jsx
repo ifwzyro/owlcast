@@ -26,6 +26,10 @@ import {
   Send,
   Hash,
   Plus,
+  TrendingUp,
+  Server,
+  Award,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api.js';
 import { ConfirmModal } from './ConfirmModal.jsx';
@@ -48,13 +52,30 @@ const QUICK_REPLIES = [
   'Your invite duration has been extended. Refresh and sign in again.',
 ];
 
-export function AdminPanel({ activeTab = 'tickets' }) {
+export function AdminPanel({ activeTab = 'overview', onTabChange }) {
   const [users, setUsers] = useState([]);
   const [tickets, setTickets] = useState([]);
   const [adminIp, setAdminIp] = useState('');
   const [adminStats, setAdminStats] = useState({});
+  const [funnel, setFunnel] = useState({
+    dailyActiveTrials: 0,
+    activeTrials: 0,
+    expiredTrials: 0,
+    totalTrials: 0,
+    paidUsers: 0,
+    conversionRate: 0,
+  });
+  const [topReferrers, setTopReferrers] = useState([]);
   const [adminCampaigns, setAdminCampaigns] = useState([]);
   const [recentLogs, setRecentLogs] = useState([]);
+
+  // Proxy Pool state
+  const [proxyList, setProxyList] = useState([]);
+  const [proxyTotal, setProxyTotal] = useState(0);
+  const [proxyHealth, setProxyHealth] = useState(null);
+  const [proxyAddInput, setProxyAddInput] = useState('');
+  const [proxySearch, setProxySearch] = useState('');
+  const [proxyBusy, setProxyBusy] = useState(false);
 
   // Invite form
   const [email, setEmail] = useState('');
@@ -115,15 +136,18 @@ export function AdminPanel({ activeTab = 'tickets' }) {
 
   const loadAll = useCallback(async () => {
     try {
-      const [uRes, tRes, rRes] = await Promise.all([
+      const [uRes, tRes, rRes, pRes] = await Promise.all([
         api.adminListUsers(),
         api.adminListTickets(),
         api.adminGetReferrals().catch(() => null),
+        api.adminGetProxies().catch(() => null),
       ]);
       const tList = tRes.tickets || [];
       setUsers(uRes.users || []);
       setAdminIp(uRes.adminIp || '');
       setAdminStats(uRes.stats || {});
+      if (uRes.funnel) setFunnel(uRes.funnel);
+      if (uRes.topReferrers) setTopReferrers(uRes.topReferrers);
       setAdminCampaigns(uRes.campaigns || []);
       setRecentLogs(uRes.recentLogs || []);
       setTickets(tList);
@@ -140,6 +164,11 @@ export function AdminPanel({ activeTab = 'tickets' }) {
           setMaxReferralsInput(String(mc));
         }
         setReferralEdges(rRes.referrals || []);
+      }
+      if (pRes) {
+        setProxyList(pRes.proxies || []);
+        setProxyTotal(pRes.total || 0);
+        if (pRes.lastHealth) setProxyHealth(pRes.lastHealth);
       }
     } catch (err) {
       setError(err.message);
@@ -206,6 +235,75 @@ export function AdminPanel({ activeTab = 'tickets' }) {
       setError(err.message);
     } finally {
       setSavingReferral(false);
+    }
+  }
+
+  async function handleCheckProxies() {
+    setProxyBusy(true);
+    setError('');
+    try {
+      const res = await api.adminUpdateProxies({ action: 'check' });
+      setProxyList(res.proxies || []);
+      setProxyTotal(res.total || 0);
+      if (res.lastHealth) {
+        setProxyHealth(res.lastHealth);
+        showToast(`Proxy check complete: ${res.lastHealth.healthy}/${res.lastHealth.total} healthy`);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setProxyBusy(false);
+    }
+  }
+
+  async function handleAddProxies(e) {
+    e.preventDefault();
+    if (!proxyAddInput.trim()) return;
+    setProxyBusy(true);
+    setError('');
+    try {
+      const res = await api.adminUpdateProxies({ action: 'add', proxies: proxyAddInput });
+      setProxyList(res.proxies || []);
+      setProxyTotal(res.total || 0);
+      setProxyHealth(res.lastHealth || null);
+      setProxyAddInput('');
+      showToast(`Added ${res.added || 0} proxy(s) to pool (${res.total} total)`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setProxyBusy(false);
+    }
+  }
+
+  async function handleRemoveProxy(entry) {
+    setProxyBusy(true);
+    setError('');
+    try {
+      const res = await api.adminUpdateProxies({ action: 'remove', entry });
+      setProxyList(res.proxies || []);
+      setProxyTotal(res.total || 0);
+      setProxyHealth(res.lastHealth || null);
+      showToast(`Removed proxy (${res.total} remaining)`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setProxyBusy(false);
+    }
+  }
+
+  async function handleResetProxies() {
+    setProxyBusy(true);
+    setError('');
+    try {
+      const res = await api.adminUpdateProxies({ action: 'reset' });
+      setProxyList(res.proxies || []);
+      setProxyTotal(res.total || 0);
+      setProxyHealth(res.lastHealth || null);
+      showToast(`Reset proxy pool to default (${res.total} proxies)`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setProxyBusy(false);
     }
   }
 
@@ -664,6 +762,497 @@ export function AdminPanel({ activeTab = 'tickets' }) {
       </section>
 
       {error && <div className="error-banner">{error}</div>}
+
+      {activeTab === 'overview' && (
+        <>
+          {/* Admin Command Center Header */}
+          <section
+            className="card anim-fade-up"
+            style={{
+              padding: '20px 22px',
+              background: 'linear-gradient(135deg, rgba(74, 131, 255, 0.08), rgba(23, 23, 23, 0.95))',
+              borderColor: 'rgba(74, 131, 255, 0.25)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 16,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="pill-tag" style={{ marginBottom: 0 }}>
+                  <Zap size={12} color="#4A83FF" />
+                  Owlcast Command Center
+                </span>
+                <span className="pill mono" style={{ fontSize: 11.5 }}>
+                  Admin IP: {adminIp || '—'}
+                </span>
+              </div>
+              <h1 style={{ fontSize: 21, fontWeight: 700, margin: '8px 0 4px' }}>
+                Platform Revenue, Funnel &amp; Infrastructure
+              </h1>
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)', margin: 0 }}>
+                Real-time trial conversions, referral growth, proxy pool health, and platform message volume.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onTabChange?.('users')}
+              >
+                <Users size={13} /> Manage Users
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onTabChange?.('referrals')}
+              >
+                <Award size={13} /> Referrals
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => onTabChange?.('proxies')}
+              >
+                <Server size={13} /> Proxy Pool ({proxyTotal})
+              </button>
+            </div>
+          </section>
+
+          {/* Revenue & Conversion Funnel + Proxy Pool Health */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gap: 16,
+            }}
+          >
+            {/* Conversion Funnel Card */}
+            <section className="card" style={{ padding: '20px' }}>
+              <div className="section-header" style={{ marginBottom: 14 }}>
+                <div>
+                  <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <TrendingUp size={16} color="#4A83FF" />
+                    Revenue &amp; Conversion Funnel
+                  </h2>
+                  <p className="section-subtitle">
+                    Trial-to-paid conversion performance &amp; 24h active trial velocity.
+                  </p>
+                </div>
+                <span
+                  className="pill"
+                  style={{
+                    background: 'rgba(54, 201, 143, 0.14)',
+                    borderColor: 'rgba(54, 201, 143, 0.35)',
+                    color: '#36C98F',
+                    fontWeight: 700,
+                  }}
+                >
+                  {funnel.conversionRate || 0}% Conv.
+                </span>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 10,
+                  marginBottom: 16,
+                }}
+              >
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Daily Active Trials (24h)</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: '#60a5fa' }}>
+                    {funnel.dailyActiveTrials || 0}
+                  </div>
+                </div>
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Paid / Invited Users</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: '#fbbf24' }}>
+                    {funnel.paidUsers || 0}
+                  </div>
+                </div>
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Active vs Expired Trials</div>
+                  <div style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>
+                    <span style={{ color: '#4ade80' }}>{funnel.activeTrials || 0} active</span>
+                    <span style={{ color: 'var(--text-muted)', margin: '0 6px' }}>·</span>
+                    <span style={{ color: '#f87171' }}>{funnel.expiredTrials || 0} expired</span>
+                  </div>
+                </div>
+                <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Messages Sent Platform-Wide</div>
+                  <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>
+                    {(adminStats.totalMessagesSent || 0).toLocaleString()}
+                  </div>
+                </div>
+              </div>
+
+              {/* Funnel Progress Bar */}
+              {(() => {
+                const total = Math.max(1, (funnel.totalTrials || 0) + (funnel.paidUsers || 0));
+                const paidPct = Math.round(((funnel.paidUsers || 0) / total) * 100);
+                const activePct = Math.round(((funnel.activeTrials || 0) / total) * 100);
+                const expPct = Math.max(0, 100 - paidPct - activePct);
+                return (
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 6 }}>
+                      <span>Paid ({paidPct}%)</span>
+                      <span>Active Trial ({activePct}%)</span>
+                      <span>Expired ({expPct}%)</span>
+                    </div>
+                    <div style={{ display: 'flex', height: 8, borderRadius: 999, overflow: 'hidden', background: 'rgba(255,255,255,0.06)' }}>
+                      <div style={{ width: `${paidPct}%`, background: '#fbbf24' }} />
+                      <div style={{ width: `${activePct}%`, background: '#4A83FF' }} />
+                      <div style={{ width: `${expPct}%`, background: 'rgba(248, 113, 113, 0.55)' }} />
+                    </div>
+                  </div>
+                );
+              })()}
+            </section>
+
+            {/* Proxy Pool Health Monitor Widget */}
+            <section className="card" style={{ padding: '20px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 14 }}>
+              <div>
+                <div className="section-header" style={{ marginBottom: 14 }}>
+                  <div>
+                    <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <Server size={16} color="#36C98F" />
+                      Proxy Pool Health Monitor
+                    </h2>
+                    <p className="section-subtitle">
+                      Live REST proxy pool status, latency, and Discord reachability.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={proxyBusy}
+                    onClick={handleCheckProxies}
+                  >
+                    <RefreshCw size={13} className={proxyBusy ? 'spin' : ''} />
+                    {proxyBusy ? 'Checking...' : 'Check Now'}
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Pooled Proxies</div>
+                    <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{proxyTotal}</div>
+                  </div>
+                  <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Healthy</div>
+                    <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: '#36C98F' }}>
+                      {proxyHealth ? `${proxyHealth.healthy}/${proxyHealth.total}` : '—'}
+                    </div>
+                  </div>
+                  <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Avg Latency</div>
+                    <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: '#60a5fa' }}>
+                      {proxyHealth ? `${proxyHealth.avgLatencyMs}ms` : '—'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  {proxyHealth?.checkedAt
+                    ? `Last checked: ${new Date(proxyHealth.checkedAt).toLocaleTimeString()}`
+                    : 'Run a health check to test all proxies against Discord API.'}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onTabChange?.('proxies')}
+                >
+                  Add / Remove Proxies →
+                </button>
+              </div>
+            </section>
+          </div>
+
+          {/* Top Referrers Leaderboard + Recent Activity */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+              gap: 16,
+            }}
+          >
+            <section className="card" style={{ padding: '20px' }}>
+              <div className="section-header" style={{ marginBottom: 12 }}>
+                <div>
+                  <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Award size={16} color="#fbbf24" />
+                    Top Referrers Leaderboard
+                  </h2>
+                  <p className="section-subtitle">
+                    Users driving the most verified trial invites.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onTabChange?.('referrals')}
+                >
+                  View All →
+                </button>
+              </div>
+
+              {topReferrers.length === 0 ? (
+                <p className="empty-state">No referral invites recorded yet.</p>
+              ) : (
+                <div className="account-list">
+                  {topReferrers.slice(0, 6).map((ref, idx) => (
+                    <div key={ref.id} className="account-item" style={{ padding: '10px 12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        <span
+                          className="pill mono"
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: idx === 0 ? '#fbbf24' : 'var(--text-secondary)',
+                          }}
+                        >
+                          #{idx + 1}
+                        </span>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: 13.5, fontWeight: 600 }}>
+                            {ref.name || ref.email}
+                            {ref.discordUsername && (
+                              <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 6 }}>
+                                @{ref.discordUsername}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {ref.referralCode}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="pill" style={{ fontSize: 12, flexShrink: 0 }}>
+                        {ref.referralCount} invited · +{ref.bonusDays}d
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="card" style={{ padding: '20px' }}>
+              <div className="section-header" style={{ marginBottom: 12 }}>
+                <div>
+                  <h2 className="section-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Activity size={16} color="#4A83FF" />
+                    Recent Platform Activity
+                  </h2>
+                  <p className="section-subtitle">
+                    Latest campaign dispatches across all users.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => onTabChange?.('monitor')}
+                >
+                  Live Monitor →
+                </button>
+              </div>
+
+              {recentLogs.length === 0 ? (
+                <p className="empty-state">No recent campaign logs yet.</p>
+              ) : (
+                <div className="account-list" style={{ maxHeight: 300, overflowY: 'auto' }}>
+                  {recentLogs.slice(0, 8).map((l) => (
+                    <div key={l.id} className="account-item" style={{ padding: '9px 12px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+                        <span
+                          className={`status-dot ${
+                            l.status === 'sent'
+                              ? 'status-active'
+                              : l.status === 'rate_limited'
+                                ? 'status-paused'
+                                : 'status-error'
+                          }`}
+                        >
+                          {l.status}
+                        </span>
+                        <strong style={{ fontSize: 13 }}>{l.campaignName}</strong>
+                        <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          @{l.accountUsername}
+                        </span>
+                      </div>
+                      <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>
+                        {new Date(l.timestamp).toLocaleTimeString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </>
+      )}
+
+      {activeTab === 'proxies' && (
+        <>
+          <section className="card">
+            <div className="section-header" style={{ marginBottom: 14 }}>
+              <div>
+                <h2 className="section-title">Proxy Pool Health &amp; Management</h2>
+                <p className="section-subtitle">
+                  Test, add, or remove REST proxies without editing code or restarting the server.
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={proxyBusy}
+                  onClick={handleCheckProxies}
+                >
+                  <RefreshCw size={13} className={proxyBusy ? 'spin' : ''} />
+                  {proxyBusy ? 'Testing All...' : 'Run Health Check'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  disabled={proxyBusy}
+                  onClick={handleResetProxies}
+                >
+                  Reset Default Pool
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+                gap: 10,
+                marginBottom: 16,
+              }}
+            >
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Active Pool Size</div>
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{proxyTotal}</div>
+              </div>
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Healthy Proxies</div>
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: '#36C98F' }}>
+                  {proxyHealth ? proxyHealth.healthy : '—'}
+                </div>
+              </div>
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Failed / Timeout</div>
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: '#f87171' }}>
+                  {proxyHealth ? proxyHealth.failed : '—'}
+                </div>
+              </div>
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--surface-secondary)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>Avg Latency</div>
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2, color: '#60a5fa' }}>
+                  {proxyHealth ? `${proxyHealth.avgLatencyMs}ms` : '—'}
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleAddProxies} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <label className="label" htmlFor="add-proxies-input">
+                Add Proxies (one per line or comma-separated: <span className="mono">ip:port:user:pass</span>, <span className="mono">ip:port</span>, or <span className="mono">http://user:pass@ip:port</span>)
+              </label>
+              <textarea
+                id="add-proxies-input"
+                className="input mono"
+                rows={3}
+                placeholder="45.38.107.97:6014:user:pass&#10;198.23.243.226:6361:user:pass"
+                value={proxyAddInput}
+                onChange={(e) => setProxyAddInput(e.target.value)}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={proxyBusy || !proxyAddInput.trim()}>
+                  <Plus size={13} /> Add to Pool
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="card">
+            <div className="section-header" style={{ marginBottom: 14 }}>
+              <div>
+                <h2 className="section-title">Pooled Proxies ({proxyList.length})</h2>
+                <p className="section-subtitle">
+                  Each connected Discord account deterministically hashes to a proxy in this pool.
+                </p>
+              </div>
+              <input
+                className="input"
+                style={{ maxWidth: 240 }}
+                placeholder="Filter by IP or port..."
+                value={proxySearch}
+                onChange={(e) => setProxySearch(e.target.value)}
+              />
+            </div>
+
+            {(() => {
+              const healthMap = new Map((proxyHealth?.results || []).map((r) => [r.entry, r]));
+              const q = proxySearch.trim().toLowerCase();
+              const filtered = proxyList.filter((p) => !q || p.host.toLowerCase().includes(q));
+              if (filtered.length === 0) {
+                return <p className="empty-state">No proxies in pool match your filter.</p>;
+              }
+              return (
+                <div className="account-list" style={{ maxHeight: 460, overflowY: 'auto' }}>
+                  {filtered.map((p, idx) => {
+                    const hr = healthMap.get(p.entry);
+                    return (
+                      <div key={`${p.entry}-${idx}`} className="account-item" style={{ padding: '10px 14px', gap: 10, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <span className="mono" style={{ fontSize: 13, fontWeight: 600 }}>{p.host}</span>
+                          <span className="pill" style={{ fontSize: 11 }}>
+                            {p.hasAuth ? 'Auth' : 'No Auth'}
+                          </span>
+                          {hr ? (
+                            hr.ok ? (
+                              <span className="status-dot status-active" style={{ fontSize: 12 }}>
+                                Healthy · {hr.latencyMs}ms
+                              </span>
+                            ) : (
+                              <span className="status-dot status-error" style={{ fontSize: 12 }} title={hr.error}>
+                                Failed ({hr.error || `HTTP ${hr.status}`})
+                              </span>
+                            )
+                          ) : (
+                            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Untested</span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          style={{ color: '#f87171' }}
+                          disabled={proxyBusy}
+                          onClick={() => handleRemoveProxy(p.entry)}
+                        >
+                          <Trash2 size={13} /> Remove
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </section>
+        </>
+      )}
 
       {issuedCreds && (
         <div
