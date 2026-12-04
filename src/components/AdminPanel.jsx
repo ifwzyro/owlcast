@@ -75,6 +75,17 @@ export function AdminPanel({ activeTab = 'tickets' }) {
   // Live Monitor state
   const [monitorSearch, setMonitorSearch] = useState('');
 
+  // Referrals state
+  const [referralConfig, setReferralConfig] = useState({ rewardDays: 2, maxReferrals: 10 });
+  const [rewardDaysInput, setRewardDaysInput] = useState('2');
+  const [maxReferralsInput, setMaxReferralsInput] = useState('10');
+  const [referralConfigDirty, setReferralConfigDirty] = useState(false);
+  const [referralEdges, setReferralEdges] = useState([]);
+  const [referralSearch, setReferralSearch] = useState('');
+  const [editingCodeUserId, setEditingCodeUserId] = useState(null);
+  const [editingCodeVal, setEditingCodeVal] = useState('');
+  const [savingReferral, setSavingReferral] = useState(false);
+
   // Ticket workspace state
   const [ticketSearch, setTicketSearch] = useState('');
   const [ticketCategory, setTicketCategory] = useState('all'); // all | access | support
@@ -104,7 +115,11 @@ export function AdminPanel({ activeTab = 'tickets' }) {
 
   const loadAll = useCallback(async () => {
     try {
-      const [uRes, tRes] = await Promise.all([api.adminListUsers(), api.adminListTickets()]);
+      const [uRes, tRes, rRes] = await Promise.all([
+        api.adminListUsers(),
+        api.adminListTickets(),
+        api.adminGetReferrals().catch(() => null),
+      ]);
       const tList = tRes.tickets || [];
       setUsers(uRes.users || []);
       setAdminIp(uRes.adminIp || '');
@@ -116,16 +131,83 @@ export function AdminPanel({ activeTab = 'tickets' }) {
         if (cur && tList.some((x) => x.id === cur)) return cur;
         return tList[0]?.id || null;
       });
+      if (rRes) {
+        const rd = rRes.rewardDays || 2;
+        const mc = rRes.maxReferrals || 10;
+        setReferralConfig({ rewardDays: rd, maxReferrals: mc });
+        if (!referralConfigDirty) {
+          setRewardDaysInput(String(rd));
+          setMaxReferralsInput(String(mc));
+        }
+        setReferralEdges(rRes.referrals || []);
+      }
     } catch (err) {
       setError(err.message);
     }
-  }, []);
+  }, [referralConfigDirty]);
 
   useEffect(() => {
     loadAll();
     const poll = setInterval(loadAll, 8000);
     return () => clearInterval(poll);
   }, [loadAll]);
+
+  async function handleSaveReferralConfig(e) {
+    e.preventDefault();
+    const rd = Number.parseInt(rewardDaysInput, 10);
+    const mc = Number.parseInt(maxReferralsInput, 10);
+    if (!Number.isFinite(rd) || rd < 1 || rd > 365) {
+      setError('Days per invite must be between 1 and 365.');
+      return;
+    }
+    if (!Number.isFinite(mc) || mc < 1 || mc > 1000) {
+      setError('Max referrals must be between 1 and 1000.');
+      return;
+    }
+    setSavingReferral(true);
+    setError('');
+    try {
+      const res = await api.adminUpdateReferrals({
+        action: 'set_config',
+        rewardDays: rd,
+        maxReferrals: mc,
+      });
+      setReferralConfig({ rewardDays: res.rewardDays || rd, maxReferrals: res.maxReferrals || mc });
+      setRewardDaysInput(String(res.rewardDays || rd));
+      setMaxReferralsInput(String(res.maxReferrals || mc));
+      setReferralConfigDirty(false);
+      showToast(`Referral reward updated to +${res.rewardDays || rd} days / invite`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingReferral(false);
+    }
+  }
+
+  async function handleSaveUserReferralCode(userId) {
+    const code = editingCodeVal.trim();
+    if (!code) {
+      setError('Referral code cannot be empty.');
+      return;
+    }
+    setSavingReferral(true);
+    setError('');
+    try {
+      const res = await api.adminUpdateReferrals({
+        action: 'set_user_code',
+        userId,
+        code,
+      });
+      setEditingCodeUserId(null);
+      setEditingCodeVal('');
+      showToast(`Updated referral code to ${res.code || code.toUpperCase()}`);
+      await loadAll();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingReferral(false);
+    }
+  }
 
   async function handleInvite(e) {
     e.preventDefault();
@@ -1945,6 +2027,278 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                 ))}
               </div>
             )}
+          </section>
+        </>
+      )}
+
+      {activeTab === 'referrals' && (
+        <>
+          <section className="card">
+            <div className="section-header" style={{ marginBottom: 14 }}>
+              <div>
+                <h2 className="section-title">Referral Program Settings</h2>
+                <p className="section-subtitle">
+                  Control how many bonus days both the inviter and invited user receive, and the max invites per user.
+                </p>
+              </div>
+              <span className="pill">
+                Active: +{referralConfig.rewardDays}d / invite · Max {referralConfig.maxReferrals}
+              </span>
+            </div>
+
+            <form
+              onSubmit={handleSaveReferralConfig}
+              style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-end' }}
+            >
+              <div style={{ minWidth: 180, flex: '1 1 180px' }}>
+                <label className="label" htmlFor="ref-reward-days">Days Per Invite</label>
+                <input
+                  id="ref-reward-days"
+                  type="number"
+                  min={1}
+                  max={365}
+                  className="input"
+                  value={rewardDaysInput}
+                  onChange={(e) => {
+                    setRewardDaysInput(e.target.value);
+                    setReferralConfigDirty(true);
+                  }}
+                />
+              </div>
+
+              <div style={{ minWidth: 180, flex: '1 1 180px' }}>
+                <label className="label" htmlFor="ref-max-count">Max Referrals Per User</label>
+                <input
+                  id="ref-max-count"
+                  type="number"
+                  min={1}
+                  max={1000}
+                  className="input"
+                  value={maxReferralsInput}
+                  onChange={(e) => {
+                    setMaxReferralsInput(e.target.value);
+                    setReferralConfigDirty(true);
+                  }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={savingReferral}
+              >
+                {savingReferral ? 'Saving...' : 'Save Settings'}
+              </button>
+            </form>
+          </section>
+
+          <section className="card">
+            <div className="section-header" style={{ marginBottom: 14 }}>
+              <div>
+                <h2 className="section-title">Who Invited Whom ({referralEdges.length})</h2>
+                <p className="section-subtitle">
+                  Full referral attribution history showing inviter, referral code used, and invited user.
+                </p>
+              </div>
+              <input
+                className="input"
+                style={{ maxWidth: 260 }}
+                placeholder="Search inviter, invited, or code..."
+                value={referralSearch}
+                onChange={(e) => setReferralSearch(e.target.value)}
+              />
+            </div>
+
+            {(() => {
+              const q = referralSearch.trim().toLowerCase();
+              const filteredEdges = referralEdges.filter((edge) => {
+                if (!q) return true;
+                return [
+                  edge.referrerName,
+                  edge.referrerDiscord,
+                  edge.referrerEmail,
+                  edge.referrerCode,
+                  edge.referredName,
+                  edge.referredDiscord,
+                  edge.referredEmail,
+                ]
+                  .filter(Boolean)
+                  .some((v) => String(v).toLowerCase().includes(q));
+              });
+
+              if (filteredEdges.length === 0) {
+                return (
+                  <p className="empty-state">
+                    {referralEdges.length === 0
+                      ? 'No referrals have been claimed yet.'
+                      : 'No referral records match your search.'}
+                  </p>
+                );
+              }
+
+              return (
+                <div className="account-list" style={{ maxHeight: 380, overflowY: 'auto' }}>
+                  {filteredEdges.map((edge, idx) => (
+                    <div
+                      key={`${edge.referrerId}-${edge.referredUserId}-${idx}`}
+                      className="account-item"
+                      style={{ padding: '12px 14px', gap: 12, flexWrap: 'wrap' }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 }}>
+                        <div>
+                          <strong style={{ fontSize: 13.5 }}>
+                            {edge.referrerName || edge.referrerEmail}
+                          </strong>
+                          {edge.referrerDiscord && (
+                            <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 6 }}>
+                              @{edge.referrerDiscord}
+                            </span>
+                          )}
+                        </div>
+                        <span className="pill mono" style={{ fontSize: 11.5 }}>
+                          {edge.referrerCode || '—'}
+                        </span>
+                        <span style={{ color: 'var(--accent)', fontWeight: 700 }}>→</span>
+                        <div>
+                          <strong style={{ fontSize: 13.5 }}>
+                            {edge.referredName || edge.referredEmail}
+                          </strong>
+                          {edge.referredDiscord && (
+                            <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 6 }}>
+                              @{edge.referredDiscord}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                        {edge.referredPlan && (
+                          <span className="pill" style={{ fontSize: 11 }}>
+                            {edge.referredPlan}
+                          </span>
+                        )}
+                        <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          {edge.referredAt ? new Date(edge.referredAt).toLocaleString() : '—'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </section>
+
+          <section className="card">
+            <div className="section-header" style={{ marginBottom: 14 }}>
+              <div>
+                <h2 className="section-title">User Referral Links &amp; Custom Codes</h2>
+                <p className="section-subtitle">
+                  Inspect or customize any user&apos;s referral code and shareable invite link.
+                </p>
+              </div>
+            </div>
+
+            {(() => {
+              const q = referralSearch.trim().toLowerCase();
+              const filteredUsers = users.filter((u) => {
+                if (!q) return true;
+                return [u.name, u.email, u.discordUsername, u.referralCode]
+                  .filter(Boolean)
+                  .some((v) => String(v).toLowerCase().includes(q));
+              });
+
+              if (filteredUsers.length === 0) {
+                return <p className="empty-state">No users match your search.</p>;
+              }
+
+              return (
+                <div className="account-list" style={{ maxHeight: 460, overflowY: 'auto' }}>
+                  {filteredUsers.map((u) => {
+                    const isEditing = editingCodeUserId === u.id;
+                    const inviteLink = u.referralCode
+                      ? `${window.location.origin}/?ref=${u.referralCode}`
+                      : 'Not generated yet';
+                    return (
+                      <div
+                        key={u.id}
+                        className="account-item"
+                        style={{ padding: '12px 14px', gap: 12, flexWrap: 'wrap' }}
+                      >
+                        <div style={{ minWidth: 220, flex: '1 1 260px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 13.5 }}>{u.name || u.email}</strong>
+                            {u.discordUsername && (
+                              <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                                @{u.discordUsername}
+                              </span>
+                            )}
+                            <span className="pill" style={{ fontSize: 11 }}>
+                              {u.referralCount || 0} invited · +{u.referralBonusDays || 0}d
+                            </span>
+                          </div>
+                          <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 4, wordBreak: 'break-all' }}>
+                            {inviteLink}
+                          </div>
+                          {u.referredBy && (
+                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                              Invited by ID: <span className="mono">{u.referredBy}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          {isEditing ? (
+                            <>
+                              <input
+                                className="input mono"
+                                style={{ width: 150, padding: '6px 10px', fontSize: 12.5, textTransform: 'uppercase' }}
+                                value={editingCodeVal}
+                                onChange={(e) => setEditingCodeVal(e.target.value.toUpperCase())}
+                                placeholder="OWL-CUSTOM"
+                                maxLength={24}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={savingReferral}
+                                onClick={() => handleSaveUserReferralCode(u.id)}
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => {
+                                  setEditingCodeUserId(null);
+                                  setEditingCodeVal('');
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="pill mono" style={{ fontSize: 12 }}>
+                                {u.referralCode || '—'}
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => {
+                                  setEditingCodeUserId(u.id);
+                                  setEditingCodeVal(u.referralCode || '');
+                                }}
+                              >
+                                Edit Code
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
           </section>
         </>
       )}

@@ -155,6 +155,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [refError, setRefError] = useState('');
   const [refCopied, setRefCopied] = useState(false);
   const [showReferralModal, setShowReferralModal] = useState(false);
+  const [rewardDays, setRewardDays] = useState(2);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -196,6 +197,9 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
 
   useEffect(() => {
     loadAll();
+    api.getMe().then((res) => {
+      if (res?.referralRewardDays > 0) setRewardDays(res.referralRewardDays);
+    }).catch(() => {});
     const poll = setInterval(loadAll, 4000);
     return () => clearInterval(poll);
   }, [loadAll]);
@@ -1915,7 +1919,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           type="button"
           className="floating-gift-btn"
           onClick={() => setShowReferralModal(true)}
-          title="Refer & Earn (+2 Days / Invite)"
+          title={`Refer & Earn (+${rewardDays} Days / Invite)`}
           aria-label="Open Refer & Earn rewards"
         >
           <Gift size={22} />
@@ -1929,11 +1933,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               <div>
                 <div className="pill-tag" style={{ marginBottom: 6 }}>
                   <Gift size={12} color="var(--primary)" />
-                  {user.referralCount || 0} invited · {(user.referralCount || 0) * 2} bonus days
+                  {user.referralCount || 0} invited · {(user.referralCount || 0) * rewardDays} bonus days
                 </div>
-                <h3 className="modal-title">Refer &amp; Earn (+2 Days / Invite)</h3>
+                <h3 className="modal-title">Refer &amp; Earn (+{rewardDays} Days / Invite)</h3>
                 <p className="modal-desc">
-                  Share your code or invite link. When a friend enters it after joining, both of you receive +2 days of access.
+                  Share your code or invite link. When a friend enters it after joining, both of you receive +{rewardDays} days of access.
                 </p>
               </div>
               <button
@@ -2003,7 +2007,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 </div>
                 <h3 className="modal-title">Were you invited by someone?</h3>
                 <p className="modal-desc">
-                  Enter their referral code to get +2 bonus days for both of you, or skip to continue.
+                  Enter their referral code to get +{rewardDays} bonus days for both of you, or skip to continue.
                 </p>
               </div>
             </div>
@@ -2035,7 +2039,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   style={{ flex: 1 }}
                   disabled={refBusy || !refCodeInput.trim()}
                 >
-                  {refBusy ? 'Applying…' : 'Apply (+2 Days)'}
+                  {refBusy ? 'Applying…' : `Apply (+${rewardDays} Days)`}
                 </button>
               </div>
             </form>

@@ -463,11 +463,25 @@ type Ticket struct {
 }
 
 type Database struct {
-	Users     []User           `json:"users"`
-	Accounts  []DiscordAccount `json:"accounts"`
-	Campaigns []Campaign       `json:"campaigns"`
-	Logs      []ActivityLog    `json:"logs"`
-	Tickets   []Ticket         `json:"tickets"`
+	Users              []User           `json:"users"`
+	Accounts           []DiscordAccount `json:"accounts"`
+	Campaigns          []Campaign       `json:"campaigns"`
+	Logs               []ActivityLog    `json:"logs"`
+	Tickets            []Ticket         `json:"tickets"`
+	ReferralRewardDays int              `json:"referralRewardDays,omitempty"`
+	ReferralMaxCount   int              `json:"referralMaxCount,omitempty"`
+}
+
+func getReferralConfig(db Database) (int, int) {
+	days := db.ReferralRewardDays
+	if days <= 0 {
+		days = 2
+	}
+	maxCount := db.ReferralMaxCount
+	if maxCount <= 0 {
+		maxCount = 10
+	}
+	return days, maxCount
 }
 
 type Store struct {
@@ -2923,7 +2937,14 @@ func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, user *User) {
 			}
 		})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": u.Public()})
+	rewardDays := 2
+	s.store.Read(func(db Database) {
+		rewardDays, _ = getReferralConfig(db)
+	})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":               u.Public(),
+		"referralRewardDays": rewardDays,
+	})
 }
 
 func discordAccountAge(discordID string) (time.Duration, bool) {
@@ -2988,6 +3009,7 @@ func (s *Server) handleReferralClaim(w http.ResponseWriter, r *http.Request, use
 	reqIP := ClientIP(r)
 	now := time.Now().UTC()
 	var updated User
+	var grantedDays int
 	var statusCode int
 	var errMsg string
 
@@ -3051,7 +3073,8 @@ func (s *Server) handleReferralClaim(w http.ResponseWriter, r *http.Request, use
 				}
 			}
 		}
-		if ref.ReferralCount >= 10 {
+		rewardDays, maxCount := getReferralConfig(*db)
+		if ref.ReferralCount >= maxCount {
 			statusCode = http.StatusBadRequest
 			errMsg = "This referral code has reached its maximum free bonus limit."
 			return
@@ -3060,18 +3083,19 @@ func (s *Server) handleReferralClaim(w http.ResponseWriter, r *http.Request, use
 		u.ReferredBy = ref.ID
 		u.ReferralPrompted = true
 		if u.ExpiresAt != "" {
-			u.ExpiresAt = extendExpiresByDays(u.ExpiresAt, 2, now)
+			u.ExpiresAt = extendExpiresByDays(u.ExpiresAt, rewardDays, now)
 		}
 
 		ref.ReferralCount++
 		ref.Revoked = false
 		if ref.ExpiresAt != "" {
-			ref.ExpiresAt = extendExpiresByDays(ref.ExpiresAt, 2, now)
+			ref.ExpiresAt = extendExpiresByDays(ref.ExpiresAt, rewardDays, now)
 		} else if strings.EqualFold(ref.Plan, "TRIAL") || strings.EqualFold(ref.Plan, "FREE") {
-			ref.ExpiresAt = now.Add(48 * time.Hour).Format(time.RFC3339)
+			ref.ExpiresAt = now.Add(time.Duration(rewardDays) * 24 * time.Hour).Format(time.RFC3339)
 		}
 
 		updated = *u
+		grantedDays = rewardDays
 	})
 
 	if errMsg != "" {
@@ -3082,9 +3106,150 @@ func (s *Server) handleReferralClaim(w http.ResponseWriter, r *http.Request, use
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user":    updated.Public(),
-		"message": "+2 days added to your trial and your referrer's access!",
+		"user":       updated.Public(),
+		"rewardDays": grantedDays,
+		"message":    fmt.Sprintf("+%d days added to your trial and your referrer's access!", grantedDays),
 	})
+}
+
+func (s *Server) handleAdminReferrals(w http.ResponseWriter, r *http.Request, _ *User) {
+	switch r.Method {
+	case http.MethodGet:
+		type referralEdge struct {
+			ReferrerID      string `json:"referrerId"`
+			ReferrerEmail   string `json:"referrerEmail"`
+			ReferrerName    string `json:"referrerName"`
+			ReferrerDiscord string `json:"referrerDiscord,omitempty"`
+			ReferrerCode    string `json:"referrerCode"`
+			ReferredUserID  string `json:"referredUserId"`
+			ReferredEmail   string `json:"referredEmail"`
+			ReferredName    string `json:"referredName"`
+			ReferredDiscord string `json:"referredDiscord,omitempty"`
+			ReferredPlan    string `json:"referredPlan"`
+			ReferredAt      string `json:"referredAt"`
+		}
+		var rewardDays, maxCount int
+		var edges []referralEdge
+		var usersSummary []PublicUser
+
+		s.store.Read(func(db Database) {
+			rewardDays, maxCount = getReferralConfig(db)
+			byID := make(map[string]User, len(db.Users))
+			for _, u := range db.Users {
+				byID[u.ID] = u
+				usersSummary = append(usersSummary, u.Public())
+			}
+			for _, u := range db.Users {
+				if u.ReferredBy == "" {
+					continue
+				}
+				ref, ok := byID[u.ReferredBy]
+				edge := referralEdge{
+					ReferrerID:      u.ReferredBy,
+					ReferredUserID:  u.ID,
+					ReferredEmail:   u.Email,
+					ReferredName:    u.Name,
+					ReferredDiscord: u.DiscordUsername,
+					ReferredPlan:    u.Plan,
+					ReferredAt:      u.CreatedAt,
+				}
+				if ok {
+					edge.ReferrerEmail = ref.Email
+					edge.ReferrerName = ref.Name
+					edge.ReferrerDiscord = ref.DiscordUsername
+					edge.ReferrerCode = ref.ReferralCode
+				}
+				edges = append(edges, edge)
+			}
+		})
+		if edges == nil {
+			edges = []referralEdge{}
+		}
+		if usersSummary == nil {
+			usersSummary = []PublicUser{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"rewardDays":   rewardDays,
+			"maxReferrals": maxCount,
+			"referrals":    edges,
+			"users":        usersSummary,
+		})
+
+	case http.MethodPatch:
+		var body struct {
+			Action       string `json:"action"` // set_config | set_user_code
+			RewardDays   int    `json:"rewardDays"`
+			MaxReferrals int    `json:"maxReferrals"`
+			UserID       string `json:"userId"`
+			Code         string `json:"code"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+
+		var errMsg string
+		var rewardDays, maxCount int
+		_ = s.store.Update(func(db *Database) {
+			switch body.Action {
+			case "set_config":
+				if body.RewardDays < 1 || body.RewardDays > 365 {
+					errMsg = "Reward days must be between 1 and 365."
+					return
+				}
+				if body.MaxReferrals < 1 || body.MaxReferrals > 1000 {
+					errMsg = "Max referrals per user must be between 1 and 1000."
+					return
+				}
+				db.ReferralRewardDays = body.RewardDays
+				db.ReferralMaxCount = body.MaxReferrals
+				rewardDays, maxCount = getReferralConfig(*db)
+
+			case "set_user_code":
+				clean := strings.ToUpper(strings.TrimSpace(body.Code))
+				if len(clean) < 3 || len(clean) > 24 {
+					errMsg = "Referral code must be 3–24 characters."
+					return
+				}
+				for _, ch := range clean {
+					if !((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_') {
+						errMsg = "Referral code can only contain letters, numbers, - and _."
+						return
+					}
+				}
+				targetIdx := -1
+				for i := range db.Users {
+					if db.Users[i].ID == body.UserID {
+						targetIdx = i
+					} else if strings.EqualFold(db.Users[i].ReferralCode, clean) {
+						errMsg = "That referral code is already assigned to another user."
+						return
+					}
+				}
+				if targetIdx == -1 {
+					errMsg = "User not found."
+					return
+				}
+				db.Users[targetIdx].ReferralCode = clean
+				rewardDays, maxCount = getReferralConfig(*db)
+
+			default:
+				errMsg = "Unknown referral action."
+			}
+		})
+		if errMsg != "" {
+			writeError(w, http.StatusBadRequest, errMsg)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":           true,
+			"rewardDays":   rewardDays,
+			"maxReferrals": maxCount,
+		})
+
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+	}
 }
 
 func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request, user *User) {
@@ -4976,6 +5141,7 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/referrals/skip", s.withAuth(s.handleReferralSkip))
 	mux.HandleFunc("/api/admin/users", s.withAdmin(s.handleAdminUsers))
 	mux.HandleFunc("/api/admin/users/", s.withAdmin(s.handleAdminUserByID))
+	mux.HandleFunc("/api/admin/referrals", s.withAdmin(s.handleAdminReferrals))
 	mux.HandleFunc("/api/admin/campaigns/", s.withAdmin(s.handleAdminCampaignByID))
 	mux.HandleFunc("/api/admin/tickets", s.withAdmin(s.handleAdminTickets))
 	mux.HandleFunc("/api/admin/tickets/", s.withAdmin(s.handleAdminTicketByID))

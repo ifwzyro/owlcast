@@ -254,6 +254,13 @@ export function App() {
                 >
                   Live Monitor
                 </button>
+                <button
+                  type="button"
+                  className={`nav-pill ${adminTab === 'referrals' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('referrals')}
+                >
+                  Referrals
+                </button>
               </nav>
             </div>
             <div className="nav-right">
@@ -291,6 +298,13 @@ export function App() {
               onClick={() => setAdminTab('monitor')}
             >
               Live Monitor
+            </button>
+            <button
+              type="button"
+              className={`nav-pill ${adminTab === 'referrals' ? 'active' : ''}`}
+              onClick={() => setAdminTab('referrals')}
+            >
+              Referrals
             </button>
           </div>
         </header>

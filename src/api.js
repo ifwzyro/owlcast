@@ -99,6 +99,9 @@ export const api = {
   adminUpdateTicket: (id, payload) =>
     request(`/api/admin/tickets/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   adminDeleteTicket: (id) => request(`/api/admin/tickets/${id}`, { method: 'DELETE' }),
+  adminGetReferrals: () => request('/api/admin/referrals'),
+  adminUpdateReferrals: (payload) =>
+    request('/api/admin/referrals', { method: 'PATCH', body: JSON.stringify(payload) }),
   getDashboard: () => request('/api/dashboard'),
   getAccounts: () => request('/api/accounts'),
   addAccount: (token) =>
