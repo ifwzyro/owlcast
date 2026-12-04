@@ -24,6 +24,7 @@ const PATH_TO_PAGE = {
   '/changelog': 'changelog',
   '/privacy': 'privacy',
   '/terms': 'terms',
+  '/tos': 'terms',
   '/login': 'login',
   '/dashboard': 'dashboard',
   '/token': 'token',

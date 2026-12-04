@@ -10,12 +10,12 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
         border: '1px solid var(--border)',
         borderRadius: 16,
         padding: '26px 24px',
-        boxShadow: '0 20px 48px rgba(0, 0, 0, 0.5)',
+        boxShadow: '0 20px 48px rgba(0, 0, 0, 0.45)',
         display: 'flex',
         flexDirection: 'column',
         gap: 18,
         width: '100%',
-        maxWidth: 420,
+        maxWidth: 440,
         margin: '0 auto',
       }}
     >
@@ -24,7 +24,7 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
           <OwlWizardLogo size={36} />
           <div>
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)' }}>Owlcast Workspace</div>
-            <div style={{ fontSize: 12.5, color: 'var(--accent-amber)', fontWeight: 600, marginTop: 2 }}>
+            <div style={{ fontSize: 12.5, color: 'var(--warning)', fontWeight: 600, marginTop: 2 }}>
               Premium: $4.99 / 2 weeks
             </div>
           </div>
@@ -36,8 +36,8 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
 
       <div
         style={{
-          background: '#0A0A0A',
-          border: '1px solid #262626',
+          background: 'var(--input-bg)',
+          border: '1px solid var(--border)',
           borderRadius: 12,
           padding: '14px 16px',
           display: 'flex',
@@ -47,14 +47,14 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span className="mono" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 7 }}>
-            <Send size={12} /> #promo-chat
+          <span className="mono" style={{ color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
+            <Send size={12} color="var(--text-secondary)" /> #promo-chat
           </span>
-          <span style={{ color: 'var(--accent-green)', fontWeight: 600 }}>Sent</span>
+          <span style={{ color: 'var(--success)', fontWeight: 600 }}>Sent</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span className="mono" style={{ color: '#93c5fd', display: 'flex', alignItems: 'center', gap: 7 }}>
-            <ShieldCheck size={12} color="var(--accent-green)" /> #marketplace
+          <span className="mono" style={{ color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: 7 }}>
+            <ShieldCheck size={12} color="var(--success)" /> #marketplace
           </span>
           <span style={{ color: 'var(--text-secondary)' }}>Typing…</span>
         </div>
@@ -62,13 +62,13 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 13.5, color: 'var(--text-secondary)' }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-          <Check size={15} color="var(--accent-amber)" /> DM-only Auto-Responder (custom reply)
+          <Check size={15} color="var(--warning)" /> DM-only Auto-Responder (custom reply)
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-          <Check size={15} color="var(--accent-blue)" /> Up to 10 rotating message variations
+          <Check size={15} color="var(--primary)" /> Up to 10 rotating message variations
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-          <Check size={15} color="var(--accent-blue)" /> Automatic cooldown &amp; slowmode pacing
+          <Check size={15} color="var(--primary)" /> Automatic cooldown &amp; slowmode pacing
         </span>
       </div>
 

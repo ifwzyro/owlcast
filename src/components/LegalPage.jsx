@@ -71,27 +71,33 @@ export function LegalPage({ type = 'privacy', onNavigate, isAuthenticated, user 
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 18, fontSize: 14.5, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
               <div>
-                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>1. Workspace Access</h2>
+                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>1. Workspace Access &amp; Eligibility</h2>
                 <p style={{ margin: 0 }}>
-                  Owlcast is an invite-only automation workspace. Access is granted per account plan (Standard or Premium) and may have configured duration or daily message limits.
+                  Owlcast is an invite-only automation workspace. Access is granted per account plan (Standard or Premium) and may include configured duration, account count, and daily message limits.
                 </p>
               </div>
               <div>
-                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>2. Independent Software Notice</h2>
+                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>2. Acceptable Use &amp; Account Responsibility</h2>
                 <p style={{ margin: 0 }}>
-                  Owlcast is an independent tool and is not affiliated with, endorsed by, or officially supported by Discord Inc. You are solely responsible for how you configure and run campaigns on your accounts.
+                  You are solely responsible for all messages, target channels, and campaign configurations run through your connected Discord accounts. Do not use Owlcast for unlawful activity, harassment, or unauthorized access.
                 </p>
               </div>
               <div>
-                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>3. Availability &amp; Changes</h2>
+                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>3. Independent Software Notice</h2>
+                <p style={{ margin: 0 }}>
+                  Owlcast is an independent tool and is not affiliated with, endorsed by, or officially supported by Discord Inc.
+                </p>
+              </div>
+              <div>
+                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>4. Availability &amp; Updates</h2>
                 <p style={{ margin: 0 }}>
                   Features, rate-limit handling, and UI updates are documented in the{' '}
                   <button
                     type="button"
                     onClick={() => onNavigate('changelog')}
-                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent-blue)', cursor: 'pointer', fontWeight: 600 }}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', cursor: 'pointer', fontWeight: 600 }}
                   >
                     Changelog
                   </button>{' '}
@@ -99,21 +105,21 @@ export function LegalPage({ type = 'privacy', onNavigate, isAuthenticated, user 
                   <button
                     type="button"
                     onClick={() => onNavigate('docs')}
-                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent-blue)', cursor: 'pointer', fontWeight: 600 }}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', cursor: 'pointer', fontWeight: 600 }}
                   >
                     Docs
                   </button>
-                  .
+                  . Access may be revoked if terms or plan limits are abused.
                 </p>
               </div>
               <div>
-                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>4. Support</h2>
+                <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>5. Support &amp; Contact</h2>
                 <p style={{ margin: 0 }}>
                   For billing, access extensions, or technical questions, please submit a request on the{' '}
                   <button
                     type="button"
                     onClick={() => onNavigate('tickets')}
-                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent-blue)', cursor: 'pointer', fontWeight: 600 }}
+                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', cursor: 'pointer', fontWeight: 600 }}
                   >
                     Tickets page
                   </button>

@@ -438,22 +438,14 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           </div>
         </section>
 
-        {/* Feature Split with Uiverse Premium Card */}
+        {/* Feature Split */}
         <section className="feature-split anim-fade-up anim-delay-2">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
             <div className="pill-tag" style={{ alignSelf: 'flex-start', marginBottom: 0 }}>
-              <ShieldCheck size={13} color="var(--accent-blue)" />
+              <ShieldCheck size={13} color="var(--primary)" />
               Built for Reliability
             </div>
-            <h2
-              style={{
-                margin: 0,
-                fontSize: 'clamp(26px, 3.2vw, 34px)',
-                fontWeight: 700,
-                letterSpacing: '-0.025em',
-                lineHeight: 1.2,
-              }}
-            >
+            <h2 className="landing-section-title">
               Everything You Need in One Clean Dashboard
             </h2>
             <p style={{ margin: 0, fontSize: 15, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
@@ -485,7 +477,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             </div>
           </div>
 
-          <div className="anim-float">
+          <div>
             <ArcaneAccessCard
               isAuthenticated={isAuthenticated}
               onAskAccess={() => setShowTicket(true)}
