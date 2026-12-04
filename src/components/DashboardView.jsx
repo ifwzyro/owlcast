@@ -31,6 +31,8 @@ import {
   AlertTriangle,
   ShieldCheck,
   Sliders,
+  Gift,
+  Copy,
 } from 'lucide-react';
 import { api, clearStoredAuth, setStoredAuth, getStoredAuth } from '../api.js';
 import { LANGUAGES, t } from '../i18n.js';
@@ -148,6 +150,10 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [openAccountMenuId, setOpenAccountMenuId] = useState(null);
   const [safetyReviewed, setSafetyReviewed] = useState(() => safeStorageGet('owlcast_safety_reviewed') === '1');
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => safeStorageGet('owlcast_onboarding_done') === '1');
+  const [refCodeInput, setRefCodeInput] = useState(() => safeStorageGet('owlcast_ref_code') || '');
+  const [refBusy, setRefBusy] = useState(false);
+  const [refError, setRefError] = useState('');
+  const [refCopied, setRefCopied] = useState(false);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -405,6 +411,44 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   function handleSignOut() {
     clearStoredAuth();
     onLogout();
+  }
+
+  async function handleClaimReferral(e) {
+    e.preventDefault();
+    if (!refCodeInput.trim() || refBusy) return;
+    setRefBusy(true);
+    setRefError('');
+    try {
+      const res = await api.claimReferral(refCodeInput.trim());
+      if (res?.user) {
+        setStoredAuth(getStoredAuth().token, res.user);
+        onUserUpdate(res.user);
+      }
+      safeStorageRemove('owlcast_ref_code');
+      showToast(res?.message || '+2 days access added!');
+    } catch (err) {
+      setRefError(err.message || 'Unable to apply referral code.');
+    } finally {
+      setRefBusy(false);
+    }
+  }
+
+  async function handleSkipReferral() {
+    if (refBusy) return;
+    setRefBusy(true);
+    setRefError('');
+    try {
+      const res = await api.skipReferral();
+      if (res?.user) {
+        setStoredAuth(getStoredAuth().token, res.user);
+        onUserUpdate(res.user);
+      }
+      safeStorageRemove('owlcast_ref_code');
+    } catch (err) {
+      setRefError(err.message || 'Unable to skip.');
+    } finally {
+      setRefBusy(false);
+    }
   }
 
   const isAdmin = user.role === 'admin' || user.email === 'altzyroop@gmail.com';
@@ -1340,6 +1384,59 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               </div>
             </section>
 
+            {/* Refer & Earn (+2 Days / Invite) */}
+            {user.referralCode && (
+              <section className="card anim-fade-up" style={{ padding: '20px 22px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <Gift size={17} color="var(--primary)" />
+                    <h2 className="card-title" style={{ margin: 0, fontSize: 17 }}>Refer &amp; Earn (+2 Days / Invite)</h2>
+                  </div>
+                  <span className="pill-tag" style={{ marginBottom: 0 }}>
+                    {user.referralCount || 0} invited · {(user.referralCount || 0) * 2} bonus days
+                  </span>
+                </div>
+                <p className="card-subtitle" style={{ margin: '0 0 12px', fontSize: 13 }}>
+                  Share your code or invite link. When a friend enters it after joining, both of you receive +2 days of access.
+                </p>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div
+                    className="mono"
+                    style={{
+                      flex: '1 1 240px',
+                      padding: '9px 12px',
+                      borderRadius: 8,
+                      background: 'var(--input-bg)',
+                      border: '1px solid var(--border)',
+                      fontSize: 12.5,
+                      color: 'var(--text-primary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {`${window.location.origin}/?ref=${user.referralCode}`}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => {
+                      const link = `${window.location.origin}/?ref=${user.referralCode}`;
+                      if (navigator.clipboard?.writeText) {
+                        navigator.clipboard.writeText(link).catch(() => {});
+                      }
+                      setRefCopied(true);
+                      showToast(`Copied invite link (${user.referralCode})`);
+                      setTimeout(() => setRefCopied(false), 2000);
+                    }}
+                  >
+                    {refCopied ? <Check size={13} color="var(--success)" /> : <Copy size={13} />}
+                    {refCopied ? 'Copied' : `Copy (${user.referralCode})`}
+                  </button>
+                </div>
+              </section>
+            )}
+
             {/* Standalone DM Auto-Responder (Premium, Collapsible Dropdown) */}
             <section className="card anim-fade-up" data-tour="auto-responder" style={{ padding: 0, overflow: 'hidden' }}>
               <button
@@ -1864,6 +1961,57 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
         open={showTutorial && activeTab === 'dashboard' && !initialLoading}
         onClose={() => toggleTutorial(false)}
       />
+
+      {!isAdmin && !user.referralPrompted && !user.referredBy && (
+        <div className="modal-backdrop">
+          <div className="modal-panel anim-fade-up" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={{ marginBottom: 12 }}>
+              <div>
+                <div className="pill-tag" style={{ marginBottom: 6 }}>
+                  <Gift size={12} color="var(--primary)" />
+                  Referral Bonus
+                </div>
+                <h3 className="modal-title">Were you invited by someone?</h3>
+                <p className="modal-desc">
+                  Enter their referral code to get +2 bonus days for both of you, or skip to continue.
+                </p>
+              </div>
+            </div>
+
+            {refError && <div className="error-banner" style={{ marginBottom: 12 }}>{refError}</div>}
+
+            <form onSubmit={handleClaimReferral} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <input
+                type="text"
+                className="input mono"
+                placeholder="e.g. OWL-A1B2C3"
+                value={refCodeInput}
+                onChange={(e) => setRefCodeInput(e.target.value.toUpperCase())}
+                disabled={refBusy}
+              />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ flex: 1 }}
+                  disabled={refBusy}
+                  onClick={handleSkipReferral}
+                >
+                  Skip
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={refBusy || !refCodeInput.trim()}
+                >
+                  {refBusy ? 'Applying…' : 'Apply (+2 Days)'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

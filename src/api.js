@@ -72,6 +72,9 @@ export const api = {
   getMe: () => request('/api/auth/me'),
   updatePreferences: (payload) =>
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(payload) }),
+  claimReferral: (code) =>
+    request('/api/referrals/claim', { method: 'POST', body: JSON.stringify({ code }) }),
+  skipReferral: () => request('/api/referrals/skip', { method: 'POST' }),
   adminListUsers: () => request('/api/admin/users'),
   adminInviteUser: (payload) =>
     request('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) }),

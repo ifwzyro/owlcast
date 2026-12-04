@@ -108,6 +108,15 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const ref = (sp.get('ref') || '').trim().toUpperCase();
+      if (ref) {
+        localStorage.setItem('owlcast_ref_code', ref);
+      }
+    } catch {
+      // ignore storage errors
+    }
     const onPop = () => setPage(getPageFromPath());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);

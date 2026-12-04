@@ -272,29 +272,38 @@ type User struct {
 	ExpiresAt       string `json:"expiresAt"`  // RFC3339 timestamp or empty for lifetime
 	DailyLimit      int    `json:"dailyLimit"` // 0 = unlimited
 	InvitedBy       string `json:"invitedBy"`  // admin email
-	Provider        string `json:"provider"`
-	Plan            string `json:"plan"`
-	Language        string `json:"language"`
-	CreatedAt       string `json:"createdAt"`
+	Provider         string `json:"provider"`
+	Plan             string `json:"plan"`
+	Language         string `json:"language"`
+	ReferralCode     string `json:"referralCode,omitempty"`
+	ReferredBy       string `json:"referredBy,omitempty"`
+	ReferralPrompted bool   `json:"referralPrompted,omitempty"`
+	ReferralCount    int    `json:"referralCount,omitempty"`
+	SignupIP         string `json:"signupIp,omitempty"`
+	CreatedAt        string `json:"createdAt"`
 }
 
 type PublicUser struct {
-	ID              string `json:"id"`
-	Email           string `json:"email"`
-	Name            string `json:"name"`
-	Avatar          string `json:"avatar"`
-	DiscordID       string `json:"discordId,omitempty"`
-	DiscordUsername string `json:"discordUsername,omitempty"`
-	Role            string `json:"role"`
-	BoundIP         string `json:"boundIp"`
-	Revoked         bool   `json:"revoked"`
-	ExpiresAt       string `json:"expiresAt"`
-	DailyLimit      int    `json:"dailyLimit"`
-	InvitedBy       string `json:"invitedBy"`
-	Provider        string `json:"provider"`
-	Plan            string `json:"plan"`
-	Language        string `json:"language"`
-	CreatedAt       string `json:"createdAt"`
+	ID               string `json:"id"`
+	Email            string `json:"email"`
+	Name             string `json:"name"`
+	Avatar           string `json:"avatar"`
+	DiscordID        string `json:"discordId,omitempty"`
+	DiscordUsername  string `json:"discordUsername,omitempty"`
+	Role             string `json:"role"`
+	BoundIP          string `json:"boundIp"`
+	Revoked          bool   `json:"revoked"`
+	ExpiresAt        string `json:"expiresAt"`
+	DailyLimit       int    `json:"dailyLimit"`
+	InvitedBy        string `json:"invitedBy"`
+	Provider         string `json:"provider"`
+	Plan             string `json:"plan"`
+	Language         string `json:"language"`
+	ReferralCode     string `json:"referralCode,omitempty"`
+	ReferredBy       string `json:"referredBy,omitempty"`
+	ReferralPrompted bool   `json:"referralPrompted,omitempty"`
+	ReferralCount    int    `json:"referralCount,omitempty"`
+	CreatedAt        string `json:"createdAt"`
 }
 
 func (u User) Public() PublicUser {
@@ -303,22 +312,26 @@ func (u User) Public() PublicUser {
 		role = "user"
 	}
 	return PublicUser{
-		ID:              u.ID,
-		Email:           u.Email,
-		Name:            u.Name,
-		Avatar:          u.Avatar,
-		DiscordID:       u.DiscordID,
-		DiscordUsername: u.DiscordUsername,
-		Role:            role,
-		BoundIP:         u.BoundIP,
-		Revoked:         u.Revoked,
-		ExpiresAt:       u.ExpiresAt,
-		DailyLimit:      u.DailyLimit,
-		InvitedBy:       u.InvitedBy,
-		Provider:        u.Provider,
-		Plan:            u.Plan,
-		Language:        u.Language,
-		CreatedAt:       u.CreatedAt,
+		ID:               u.ID,
+		Email:            u.Email,
+		Name:             u.Name,
+		Avatar:           u.Avatar,
+		DiscordID:        u.DiscordID,
+		DiscordUsername:  u.DiscordUsername,
+		Role:             role,
+		BoundIP:          u.BoundIP,
+		Revoked:          u.Revoked,
+		ExpiresAt:        u.ExpiresAt,
+		DailyLimit:       u.DailyLimit,
+		InvitedBy:        u.InvitedBy,
+		Provider:         u.Provider,
+		Plan:             u.Plan,
+		Language:         u.Language,
+		ReferralCode:     u.ReferralCode,
+		ReferredBy:       u.ReferredBy,
+		ReferralPrompted: u.ReferralPrompted,
+		ReferralCount:    u.ReferralCount,
+		CreatedAt:        u.CreatedAt,
 	}
 }
 
@@ -2832,25 +2845,32 @@ func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Reque
 					db.Users[idx].ExpiresAt = time.Now().UTC().Add(7 * 24 * time.Hour).Format(time.RFC3339)
 				}
 			}
+			if db.Users[idx].ReferralCode == "" {
+				db.Users[idx].ReferralCode = "OWL-" + strings.ToUpper(NewID()[:6])
+				db.Users[idx].ReferralPrompted = true
+			}
 			matched = db.Users[idx]
 		} else {
 			now := time.Now().UTC()
 			created := User{
-				ID:              NewID(),
-				Email:           cleanEmail,
-				Name:            displayName,
-				Avatar:          avatarURL,
-				DiscordID:       dUser.ID,
-				DiscordUsername: dUser.Username,
-				Role:            "user",
-				Revoked:         false,
-				ExpiresAt:       now.Add(7 * 24 * time.Hour).Format(time.RFC3339),
-				DailyLimit:      0,
-				InvitedBy:       "free-trial",
-				Provider:        "discord",
-				Plan:            "TRIAL",
-				Language:        "en",
-				CreatedAt:       now.Format(time.RFC3339),
+				ID:               NewID(),
+				Email:            cleanEmail,
+				Name:             displayName,
+				Avatar:           avatarURL,
+				DiscordID:        dUser.ID,
+				DiscordUsername:  dUser.Username,
+				Role:             "user",
+				Revoked:          false,
+				ExpiresAt:        now.Add(7 * 24 * time.Hour).Format(time.RFC3339),
+				DailyLimit:       0,
+				InvitedBy:        "free-trial",
+				Provider:         "discord",
+				Plan:             "TRIAL",
+				Language:         "en",
+				ReferralCode:     "OWL-" + strings.ToUpper(NewID()[:6]),
+				ReferralPrompted: false,
+				SignupIP:         ClientIP(r),
+				CreatedAt:        now.Format(time.RFC3339),
 			}
 			db.Users = append(db.Users, created)
 			matched = created
@@ -2886,7 +2906,185 @@ func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, user *User) {
-	writeJSON(w, http.StatusOK, map[string]any{"user": user.Public()})
+	u := *user
+	if u.ReferralCode == "" {
+		_ = s.store.Update(func(db *Database) {
+			for i := range db.Users {
+				if db.Users[i].ID == u.ID {
+					if db.Users[i].ReferralCode == "" {
+						db.Users[i].ReferralCode = "OWL-" + strings.ToUpper(NewID()[:6])
+						if ts, err := time.Parse(time.RFC3339, db.Users[i].CreatedAt); err == nil && time.Since(ts) > 48*time.Hour {
+							db.Users[i].ReferralPrompted = true
+						}
+					}
+					u = db.Users[i]
+					break
+				}
+			}
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": u.Public()})
+}
+
+func discordAccountAge(discordID string) (time.Duration, bool) {
+	id, err := strconv.ParseUint(strings.TrimSpace(discordID), 10, 64)
+	if err != nil || id == 0 {
+		return 0, false
+	}
+	createdMs := (id >> 22) + 1420070400000
+	return time.Since(time.UnixMilli(int64(createdMs))), true
+}
+
+func extendExpiresByDays(currentExpires string, days int, now time.Time) string {
+	add := time.Duration(days) * 24 * time.Hour
+	if strings.TrimSpace(currentExpires) == "" {
+		return ""
+	}
+	if exp, err := time.Parse(time.RFC3339, currentExpires); err == nil && exp.After(now) {
+		return exp.Add(add).Format(time.RFC3339)
+	}
+	return now.Add(add).Format(time.RFC3339)
+}
+
+func (s *Server) handleReferralSkip(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var updated User
+	_ = s.store.Update(func(db *Database) {
+		for i := range db.Users {
+			if db.Users[i].ID == user.ID {
+				db.Users[i].ReferralPrompted = true
+				if db.Users[i].ReferralCode == "" {
+					db.Users[i].ReferralCode = "OWL-" + strings.ToUpper(NewID()[:6])
+				}
+				updated = db.Users[i]
+				break
+			}
+		}
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"user": updated.Public()})
+}
+
+func (s *Server) handleReferralClaim(w http.ResponseWriter, r *http.Request, user *User) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
+	}
+	var body struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	code := strings.ToUpper(strings.TrimSpace(body.Code))
+	if code == "" {
+		writeError(w, http.StatusBadRequest, "Please enter a referral code.")
+		return
+	}
+
+	reqIP := ClientIP(r)
+	now := time.Now().UTC()
+	var updated User
+	var statusCode int
+	var errMsg string
+
+	_ = s.store.Update(func(db *Database) {
+		uIdx := -1
+		refIdx := -1
+		for i := range db.Users {
+			if db.Users[i].ID == user.ID {
+				uIdx = i
+			}
+			if db.Users[i].ReferralCode != "" && strings.EqualFold(db.Users[i].ReferralCode, code) {
+				refIdx = i
+			}
+		}
+		if uIdx == -1 {
+			statusCode = http.StatusNotFound
+			errMsg = "User not found."
+			return
+		}
+		u := &db.Users[uIdx]
+		if u.ReferredBy != "" || u.ReferralPrompted {
+			statusCode = http.StatusBadRequest
+			errMsg = "Referral code has already been applied or skipped."
+			return
+		}
+		if ts, err := time.Parse(time.RFC3339, u.CreatedAt); err == nil && now.Sub(ts) > 48*time.Hour {
+			statusCode = http.StatusBadRequest
+			errMsg = "Referral codes can only be applied within 48 hours of joining."
+			return
+		}
+		if u.DiscordID != "" {
+			if age, ok := discordAccountAge(u.DiscordID); ok && age < 14*24*time.Hour {
+				statusCode = http.StatusForbidden
+				errMsg = "Your Discord account must be at least 14 days old to claim a referral."
+				return
+			}
+		}
+		if refIdx == -1 {
+			statusCode = http.StatusNotFound
+			errMsg = "Invalid referral code."
+			return
+		}
+		ref := &db.Users[refIdx]
+		if ref.ID == u.ID || (u.DiscordID != "" && ref.DiscordID != "" && ref.DiscordID == u.DiscordID) {
+			statusCode = http.StatusBadRequest
+			errMsg = "You cannot use your own referral code."
+			return
+		}
+		if (u.SignupIP != "" && ref.SignupIP != "" && u.SignupIP == ref.SignupIP) ||
+			(reqIP != "" && ref.SignupIP != "" && reqIP == ref.SignupIP) {
+			statusCode = http.StatusForbidden
+			errMsg = "Referral cannot be claimed from the same network or IP."
+			return
+		}
+		if reqIP != "" {
+			for i := range db.Users {
+				if i != uIdx && db.Users[i].ReferredBy == ref.ID && db.Users[i].SignupIP == reqIP {
+					statusCode = http.StatusForbidden
+					errMsg = "A referral from this network has already been claimed."
+					return
+				}
+			}
+		}
+		if ref.ReferralCount >= 10 {
+			statusCode = http.StatusBadRequest
+			errMsg = "This referral code has reached its maximum free bonus limit."
+			return
+		}
+
+		u.ReferredBy = ref.ID
+		u.ReferralPrompted = true
+		if u.ExpiresAt != "" {
+			u.ExpiresAt = extendExpiresByDays(u.ExpiresAt, 2, now)
+		}
+
+		ref.ReferralCount++
+		ref.Revoked = false
+		if ref.ExpiresAt != "" {
+			ref.ExpiresAt = extendExpiresByDays(ref.ExpiresAt, 2, now)
+		} else if strings.EqualFold(ref.Plan, "TRIAL") || strings.EqualFold(ref.Plan, "FREE") {
+			ref.ExpiresAt = now.Add(48 * time.Hour).Format(time.RFC3339)
+		}
+
+		updated = *u
+	})
+
+	if errMsg != "" {
+		if statusCode == 0 {
+			statusCode = http.StatusBadRequest
+		}
+		writeError(w, statusCode, errMsg)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"user":    updated.Public(),
+		"message": "+2 days added to your trial and your referrer's access!",
+	})
 }
 
 func (s *Server) handlePreferences(w http.ResponseWriter, r *http.Request, user *User) {
@@ -4774,6 +4972,8 @@ func (s *Server) Router(serveStatic bool) http.Handler {
 	mux.HandleFunc("/api/auth/security-config", s.handleSecurityConfig)
 	mux.HandleFunc("/api/auth/me", s.withAuth(s.handleMe))
 	mux.HandleFunc("/api/auth/preferences", s.withAuth(s.handlePreferences))
+	mux.HandleFunc("/api/referrals/claim", RateLimitMiddleware(s.authLimiter, s.withAuth(s.handleReferralClaim)).ServeHTTP)
+	mux.HandleFunc("/api/referrals/skip", s.withAuth(s.handleReferralSkip))
 	mux.HandleFunc("/api/admin/users", s.withAdmin(s.handleAdminUsers))
 	mux.HandleFunc("/api/admin/users/", s.withAdmin(s.handleAdminUserByID))
 	mux.HandleFunc("/api/admin/campaigns/", s.withAdmin(s.handleAdminCampaignByID))
