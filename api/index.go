@@ -4702,8 +4702,10 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			writeError(w, http.StatusNotFound, "Campaign not found.")
 			return
 		}
-		s.store.Flush()
-		s.engine.syncDMListeners(s.engine.Context())
+		go func() {
+			s.store.Flush()
+			s.engine.syncDMListeners(s.engine.Context())
+		}()
 		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
 	case http.MethodPatch:
 		var body struct {
@@ -4739,8 +4741,10 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			writeError(w, http.StatusNotFound, "Campaign not found.")
 			return
 		}
-		s.store.Flush()
-		s.engine.syncDMListeners(s.engine.Context())
+		go func() {
+			s.store.Flush()
+			s.engine.syncDMListeners(s.engine.Context())
+		}()
 		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
 
 	case http.MethodDelete:
@@ -4795,8 +4799,10 @@ func (s *Server) handleBulkCampaignStatus(w http.ResponseWriter, r *http.Request
 			updatedCount++
 		}
 	})
-	s.store.Flush()
-	s.engine.syncDMListeners(s.engine.Context())
+	go func() {
+		s.store.Flush()
+		s.engine.syncDMListeners(s.engine.Context())
+	}()
 	writeJSON(w, http.StatusOK, map[string]any{"updated": updatedCount, "status": body.Status})
 }
 

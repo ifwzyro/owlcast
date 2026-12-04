@@ -156,16 +156,26 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [refCopied, setRefCopied] = useState(false);
   const [showReferralModal, setShowReferralModal] = useState(false);
   const [rewardDays, setRewardDays] = useState(2);
-  const [togglingIds, setTogglingIds] = useState({});
   const loadEpochRef = React.useRef(0);
+  const lastMutationAtRef = React.useRef(0);
+  const isPollingRef = React.useRef(false);
+  const toggleTimersRef = React.useRef({});
+  const pendingStatusRef = React.useRef({});
 
   const showToast = useCallback((msg) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 3000);
   }, []);
 
-  const loadAll = useCallback(async () => {
+  const loadAll = useCallback(async (isBackgroundPoll = false) => {
+    if (isBackgroundPoll) {
+      if (isPollingRef.current) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (Date.now() - lastMutationAtRef.current < 3500) return;
+      if (Object.keys(toggleTimersRef.current).length > 0) return;
+    }
     const reqEpoch = loadEpochRef.current;
+    isPollingRef.current = true;
     try {
       const res = await api.getDashboard();
       if (reqEpoch !== loadEpochRef.current) return;
@@ -195,17 +205,21 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
         setDashError(err.message || 'Failed to load dashboard data.');
       }
     } finally {
+      isPollingRef.current = false;
       setInitialLoading(false);
     }
   }, [onLogout]);
 
   useEffect(() => {
-    loadAll();
+    loadAll(false);
     api.getMe().then((res) => {
       if (res?.referralRewardDays > 0) setRewardDays(res.referralRewardDays);
     }).catch(() => {});
-    const poll = setInterval(loadAll, 4000);
-    return () => clearInterval(poll);
+    const poll = setInterval(() => loadAll(true), 8000);
+    return () => {
+      clearInterval(poll);
+      Object.values(toggleTimersRef.current).forEach(clearTimeout);
+    };
   }, [loadAll]);
 
   useEffect(() => {
@@ -249,33 +263,40 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     }
   }
 
-  async function handleToggleCampaign(campaign) {
-    if (togglingIds[campaign.id] || bulkBusy) return;
+  function handleToggleCampaign(campaign) {
+    if (bulkBusy) return;
     const nextStatus = campaign.status === 'running' ? 'paused' : 'running';
     loadEpochRef.current += 1;
-    setTogglingIds((prev) => ({ ...prev, [campaign.id]: true }));
+    lastMutationAtRef.current = Date.now();
+    pendingStatusRef.current[campaign.id] = nextStatus;
+
+    // Instant zero-latency UI update
     setCampaigns((prev) =>
       prev.map((c) => (c.id === campaign.id ? { ...c, status: nextStatus } : c))
     );
-    try {
-      const res = await api.updateCampaign(campaign.id, { status: nextStatus });
-      if (res?.campaign) {
-        setCampaigns((prev) =>
-          prev.map((c) => (c.id === campaign.id ? res.campaign : c))
-        );
-      }
-      await loadAll();
-      showToast(nextStatus === 'running' ? `Started "${campaign.name}"` : `Paused "${campaign.name}"`);
-    } catch (err) {
-      await loadAll();
-      showToast(err.message);
-    } finally {
-      setTogglingIds((prev) => {
-        const next = { ...prev };
-        delete next[campaign.id];
-        return next;
-      });
+
+    // Trailing throttle (350ms) coalesces rapid clicks into a single API request
+    if (toggleTimersRef.current[campaign.id]) {
+      clearTimeout(toggleTimersRef.current[campaign.id]);
     }
+    const targetEpoch = loadEpochRef.current;
+    toggleTimersRef.current[campaign.id] = setTimeout(async () => {
+      delete toggleTimersRef.current[campaign.id];
+      const desiredStatus = pendingStatusRef.current[campaign.id] || nextStatus;
+      try {
+        const res = await api.updateCampaign(campaign.id, { status: desiredStatus });
+        lastMutationAtRef.current = Date.now();
+        if (res?.campaign && loadEpochRef.current === targetEpoch) {
+          setCampaigns((prev) =>
+            prev.map((c) => (c.id === campaign.id ? res.campaign : c))
+          );
+        }
+        showToast(desiredStatus === 'running' ? `Started "${campaign.name}"` : `Paused "${campaign.name}"`);
+      } catch (err) {
+        loadAll(false);
+        showToast(err.message);
+      }
+    }, 350);
   }
 
   async function handleRunNow(campaign) {
@@ -319,18 +340,22 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     const anyRunning = campaigns.some((c) => c.status === 'running');
     const nextStatus = anyRunning ? 'paused' : 'running';
     loadEpochRef.current += 1;
+    lastMutationAtRef.current = Date.now();
+    // Clear any pending per-campaign toggle timers so bulk wins cleanly
+    Object.values(toggleTimersRef.current).forEach(clearTimeout);
+    toggleTimersRef.current = {};
     setBulkBusy(true);
     setCampaigns((prev) => prev.map((c) => ({ ...c, status: nextStatus })));
     try {
       const res = await api.bulkCampaignStatus(nextStatus);
-      await loadAll();
+      lastMutationAtRef.current = Date.now();
       showToast(
         nextStatus === 'paused'
           ? `Paused ${res.updated ?? campaigns.length} campaign(s)`
           : `Started ${res.updated ?? campaigns.length} campaign(s)`
       );
     } catch (err) {
-      await loadAll();
+      loadAll(false);
       showToast(err.message);
     } finally {
       setBulkBusy(false);
@@ -1463,13 +1488,10 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                         <button
                           type="button"
                           className={`btn ${isRunning ? 'btn-secondary' : 'btn-primary'}`}
-                          style={{ width: '100%', minHeight: 38, fontSize: 13.5, marginTop: 'auto', position: 'relative', zIndex: 2, cursor: togglingIds[camp.id] ? 'wait' : 'pointer' }}
-                          disabled={Boolean(togglingIds[camp.id])}
+                          style={{ width: '100%', minHeight: 38, fontSize: 13.5, marginTop: 'auto', position: 'relative', zIndex: 2, cursor: 'pointer' }}
                           onClick={() => handleToggleCampaign(camp)}
                         >
-                          {togglingIds[camp.id] ? (
-                            isRunning ? 'Pausing...' : 'Starting...'
-                          ) : isRunning ? (
+                          {isRunning ? (
                             <>
                               <Pause size={14} /> Pause Campaign
                             </>
