@@ -32,10 +32,10 @@ export function ConfirmModal({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                background: danger ? 'rgba(239, 68, 68, 0.14)' : 'rgba(59, 130, 246, 0.14)',
+                background: danger ? '#3A1719' : '#1C2D4D',
                 border: danger
                   ? '1px solid rgba(239, 68, 68, 0.35)'
-                  : '1px solid rgba(59, 130, 246, 0.35)',
+                  : '1px solid #4A83FF',
                 color: danger ? '#f87171' : '#60a5fa',
                 flexShrink: 0,
               }}

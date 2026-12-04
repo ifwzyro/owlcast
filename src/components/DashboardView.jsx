@@ -149,6 +149,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [arCooldown, setArCooldown] = useState(60);
   const [arSaving, setArSaving] = useState(false);
   const [openCampMenuId, setOpenCampMenuId] = useState(null);
+  const [openAccountMenuId, setOpenAccountMenuId] = useState(null);
   const [safetyReviewed, setSafetyReviewed] = useState(() => safeStorageGet('owlcast_safety_reviewed') === '1');
   const [onboardingDismissed, setOnboardingDismissed] = useState(() => safeStorageGet('owlcast_onboarding_done') === '1');
 
@@ -656,100 +657,6 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           </div>
         ) : activeTab === 'dashboard' && (
           <>
-            {/* Clean KPI Summary Strip */}
-            <section
-              data-tour="stats"
-              className="anim-fade-up kpi-grid"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: 14,
-              }}
-            >
-              <div className="card dash-kpi-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                    {t(lang, 'totalSent')}
-                  </span>
-                  <span className="dash-kpi-icon" aria-hidden="true">
-                    <Send size={14} color="var(--accent-blue)" />
-                  </span>
-                </div>
-                <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.1 }}>
-                  {totalSent}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  Across {campaigns.length} campaign{campaigns.length === 1 ? '' : 's'}
-                </div>
-              </div>
-
-              <div className="card dash-kpi-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                    {t(lang, 'activeCampaigns')}
-                  </span>
-                  <span className="dash-kpi-icon" aria-hidden="true">
-                    <Activity size={14} color="var(--accent-green)" />
-                  </span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.1 }}>
-                    {activeCount}
-                  </span>
-                  {activeCount > 0 && (
-                    <span className="status-dot status-active">
-                      <span className="live-dot" /> Live
-                    </span>
-                  )}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {accounts.length} Discord account{accounts.length === 1 ? '' : 's'} connected
-                </div>
-              </div>
-
-              <div className="card dash-kpi-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
-                    {t(lang, 'messagesSentToday')}
-                  </span>
-                  <span className="dash-kpi-icon" aria-hidden="true">
-                    <Clock size={14} color="var(--text-secondary)" />
-                  </span>
-                </div>
-                <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: '-0.025em', lineHeight: 1.1 }}>
-                  {dailySent}{' '}
-                  <span style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 500 }}>
-                    / {hasLimit ? dailyLimit : '∞ Unlimited'}
-                  </span>
-                </div>
-                <div>
-                  <div className="progress-track" style={{ marginBottom: 7 }}>
-                    <div className="progress-fill" style={{ width: `${dailyPct}%` }} />
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                      fontSize: 12,
-                      color: hasLimit && dailySent >= dailyLimit ? 'var(--accent-amber)' : 'var(--text-muted)',
-                    }}
-                  >
-                    <span>
-                      {hasLimit
-                        ? dailySent >= dailyLimit
-                          ? 'Daily limit reached'
-                          : `${Math.max(0, dailyLimit - dailySent)} left today`
-                        : 'Unlimited today'}
-                    </span>
-                    <ResetCountdown label={t(lang, 'resetsIn')} />
-                  </div>
-                </div>
-              </div>
-            </section>
-
             {/* First-Time User Setup Checklist (hidden automatically once setup is complete) */}
             {!onboardingDismissed && (accounts.length === 0 || campaigns.length === 0) && (() => {
               const step1Done = accounts.length > 0;
@@ -916,96 +823,123 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 </div>
               ) : (
                 <div className="accounts-grid">
-                  {accounts.map((acc) => (
-                    <div
-                      key={acc.id}
-                      className="account-item"
-                      style={{ padding: '10px 14px', borderRadius: 12, background: '#141822', borderColor: '#252B39' }}
-                    >
-                      <div className="account-meta">
-                        <img
-                          src={acc.avatarUrl}
-                          alt={acc.username}
-                          className="account-avatar"
-                          style={{ width: 36, height: 36 }}
-                        />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <div className="account-name" style={{ fontSize: 14 }}>{acc.globalName || acc.username}</div>
-                          <div className="account-sub mono" style={{ fontSize: 12 }}>
-                            @{acc.username}
-                            <span className="hide-mobile"> · {acc.token}</span>
+                  {accounts.map((acc) => {
+                    const accMenuOpen = openAccountMenuId === acc.id;
+                    const dotColor =
+                      acc.status === 'active'
+                        ? 'var(--success)'
+                        : acc.status === 'rate_limited'
+                          ? 'var(--warning)'
+                          : 'var(--danger)';
+                    return (
+                      <div
+                        key={acc.id}
+                        className="account-item"
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 12,
+                          background: 'var(--surface-secondary)',
+                          borderColor: 'var(--border)',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <div className="account-meta">
+                          <img
+                            src={acc.avatarUrl}
+                            alt={acc.username}
+                            className="account-avatar"
+                            style={{ width: 38, height: 38 }}
+                          />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                              <span className="account-name" style={{ fontSize: 14 }}>{acc.globalName || acc.username}</span>
+                              <span
+                                style={{
+                                  width: 8,
+                                  height: 8,
+                                  borderRadius: '50%',
+                                  background: dotColor,
+                                  display: 'inline-block',
+                                  flexShrink: 0,
+                                }}
+                                title={
+                                  acc.status === 'active'
+                                    ? 'Connection healthy'
+                                    : acc.status === 'rate_limited'
+                                      ? 'Rate limited — cooling down'
+                                      : 'Token invalid — re-verify'
+                                }
+                              />
+                            </div>
+                            <div className="account-sub mono" style={{ fontSize: 12 }}>
+                              @{acc.username}
+                              <span className="hide-mobile"> · {acc.id}</span>
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        <span
-                          className={`status-dot ${
-                            acc.status === 'active'
-                              ? 'status-active'
-                              : acc.status === 'rate_limited'
-                                ? 'status-paused'
-                                : 'status-error'
-                          }`}
-                          title={
-                            acc.status === 'active'
-                              ? 'Connection healthy'
-                              : acc.status === 'rate_limited'
-                                ? 'Rate limited — cooling down'
-                                : 'Token invalid — re-verify'
-                          }
-                        >
-                          {acc.status === 'active'
-                            ? t(lang, 'active')
-                            : acc.status === 'rate_limited'
-                              ? t(lang, 'cooldown')
-                              : t(lang, 'invalid')}
-                        </span>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 32, height: 32 }}
-                          disabled={busyId === acc.id}
-                          onClick={() => handleVerifyAccount(acc.id)}
-                          title="Re-verify Discord connection"
-                          aria-label={`Re-verify @${acc.username}`}
-                        >
-                          <RefreshCw size={13} />
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 32, height: 32, color: '#f87171' }}
-                          disabled={busyId === acc.id}
-                          onClick={() =>
-                            setConfirmAction({
-                              title: 'Remove Discord Account?',
-                              message: `Disconnect @${acc.username} from Owlcast? Linked campaigns will pause.`,
-                              confirmLabel: 'Remove Account',
-                              onConfirm: () => {
-                                setConfirmAction(null);
-                                handleDeleteAccount(acc.id);
-                              },
-                            })
-                          }
-                          title="Remove Discord account"
-                          aria-label={`Remove @${acc.username}`}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                        <div className="camp-menu-wrap">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ width: 32, height: 32, border: 'none', background: 'transparent' }}
+                            aria-label={`Account options for @${acc.username}`}
+                            aria-expanded={accMenuOpen}
+                            onClick={() => setOpenAccountMenuId((cur) => (cur === acc.id ? null : acc.id))}
+                          >
+                            <MoreVertical size={15} />
+                          </button>
+                          {accMenuOpen && (
+                            <div className="camp-dropdown">
+                              <button
+                                type="button"
+                                className="camp-dropdown-item"
+                                disabled={busyId === acc.id}
+                                onClick={() => {
+                                  setOpenAccountMenuId(null);
+                                  handleVerifyAccount(acc.id);
+                                }}
+                              >
+                                <RefreshCw size={14} color="var(--text-secondary)" />
+                                Re-verify Connection
+                              </button>
+                              <button
+                                type="button"
+                                className="camp-dropdown-item danger"
+                                disabled={busyId === acc.id}
+                                onClick={() => {
+                                  setOpenAccountMenuId(null);
+                                  setConfirmAction({
+                                    title: 'Remove Discord Account?',
+                                    message: `Disconnect @${acc.username} from Owlcast? Linked campaigns will pause.`,
+                                    confirmLabel: 'Remove Account',
+                                    onConfirm: () => {
+                                      setConfirmAction(null);
+                                      handleDeleteAccount(acc.id);
+                                    },
+                                  });
+                                }}
+                              >
+                                <Trash2 size={14} />
+                                Remove Account
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
 
             {/* Owlcast Campaigns */}
-            <section className="card anim-fade-up" data-tour="campaigns-section" style={{ padding: '20px 22px' }}>
+            <section className="card anim-fade-up" data-tour="campaigns-section" style={{ padding: '22px' }}>
               <div className="card-header" style={{ marginBottom: 16 }}>
                 <div>
-                  <h2 className="card-title">{t(lang, 'campaignsTitle')}</h2>
-                  <p className="card-subtitle hide-mobile">{t(lang, 'campaignsDesc')}</p>
+                  <h2 className="card-title" style={{ fontSize: 18 }}>{t(lang, 'campaignsTitle')}</h2>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {campaigns.length > 0 && (() => {
@@ -1029,9 +963,30 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                     className="btn btn-primary btn-sm"
                     onClick={() => setShowCreateCampaign(true)}
                   >
-                    <Plus size={14} />
                     {t(lang, 'createCampaign')}
                   </button>
+                </div>
+              </div>
+
+              {/* Minimal 4-Column Summary Strip */}
+              <div className="autosender-summary-bar" data-tour="stats">
+                <div>
+                  <div className="autosender-summary-label">Total</div>
+                  <div className="autosender-summary-val">{campaigns.length}</div>
+                </div>
+                <div>
+                  <div className="autosender-summary-label">Running</div>
+                  <div className="autosender-summary-val" style={{ color: 'var(--success)' }}>{activeCount}</div>
+                </div>
+                <div>
+                  <div className="autosender-summary-label">Failed</div>
+                  <div className="autosender-summary-val" style={{ color: 'var(--danger)' }}>
+                    {campaigns.reduce((sum, c) => sum + (c.failedCount || 0), 0)}
+                  </div>
+                </div>
+                <div>
+                  <div className="autosender-summary-label">Sent</div>
+                  <div className="autosender-summary-val">{totalSent}</div>
                 </div>
               </div>
 
@@ -1040,19 +995,23 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   {t(lang, 'noCampaigns')} Click <strong>{t(lang, 'createCampaign')}</strong> to target your first channel.
                 </div>
               ) : (
-                <div className="campaign-list" style={{ gap: 12 }}>
+                <div className="autosender-campaigns-grid">
                   {campaigns.map((camp) => {
                     const acc = accounts.find((a) => a.id === camp.accountId);
                     const isRunning = camp.status === 'running';
                     const isFailed = !acc || acc.status === 'invalid' || camp.status === 'error';
-                    const needsAttention = !isFailed && (Boolean(camp.lastError) || (camp.failedCount || 0) > 0 || acc?.status === 'rate_limited');
-                    const healthLabel = isFailed ? 'Failed' : needsAttention ? 'Attention Needed' : 'Healthy';
-                    const healthClass = isFailed ? 'status-error' : needsAttention ? 'status-paused' : 'status-active';
                     const menuIsOpen = openCampMenuId === camp.id;
+                    const intervalStr = `${camp.delayValue}${
+                      camp.delayUnit === 'seconds' ? 's' : camp.delayUnit === 'minutes' ? 'm' : 'h'
+                    }`;
+                    const createdStr = camp.createdAt
+                      ? new Date(camp.createdAt).toLocaleDateString()
+                      : '—';
 
                     return (
                       <div key={camp.id} className="camp-card-v2">
-                        <div className="campaign-top" style={{ alignItems: 'flex-start', gap: 12 }}>
+                        {/* Header */}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
                           <div style={{ minWidth: 0, flex: 1 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <strong style={{ fontSize: 15.5, color: 'var(--text-primary)' }}>{camp.name}</strong>
@@ -1060,192 +1019,163 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                                 className={`status-dot ${
                                   isRunning
                                     ? 'status-active'
-                                    : camp.status === 'paused'
-                                      ? 'status-paused'
-                                      : camp.status === 'error'
-                                        ? 'status-error'
-                                        : 'status-idle'
+                                    : isFailed
+                                      ? 'status-error'
+                                      : 'status-paused'
                                 }`}
+                                style={{ fontSize: 11, padding: '2px 8px' }}
                               >
-                                {isRunning && <span className="live-dot" />}
                                 {isRunning
                                   ? t(lang, 'running')
-                                  : camp.status === 'paused'
-                                    ? t(lang, 'paused')
-                                    : camp.status === 'error'
-                                      ? 'Error'
-                                      : t(lang, 'idle')}
-                              </span>
-                              <span
-                                className={`status-dot ${healthClass}`}
-                                title={`Campaign health: ${healthLabel}`}
-                              >
-                                {isFailed ? <AlertTriangle size={11} /> : null}
-                                {healthLabel}
+                                  : isFailed
+                                    ? 'Error'
+                                    : camp.status === 'paused'
+                                      ? 'Paused'
+                                      : 'Stopped'}
                               </span>
                             </div>
-                            <div style={{ fontSize: 12.5, color: acc ? 'var(--text-secondary)' : '#f87171', marginTop: 4 }}>
-                              {acc ? `via @${acc.username}` : 'Connected Discord account missing'}
+                            <div style={{ fontSize: 12.5, color: acc ? 'var(--text-muted)' : 'var(--danger)', marginTop: 4 }}>
+                              Account:{' '}
+                              <span style={{ color: acc ? 'var(--text-secondary)' : 'var(--danger)' }}>
+                                {acc ? acc.username : 'Missing'}
+                              </span>
                             </div>
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', flexShrink: 0 }}>
+                          <div className="camp-menu-wrap">
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => setEditingCampaign(camp)}
-                              title="Edit campaign settings"
+                              className="icon-btn"
+                              style={{ width: 30, height: 30, border: 'none', background: 'transparent' }}
+                              aria-label={`More actions for ${camp.name}`}
+                              aria-expanded={menuIsOpen}
+                              title="More actions"
+                              onClick={() => setOpenCampMenuId((cur) => (cur === camp.id ? null : camp.id))}
                             >
-                              <Pencil size={13} />
-                              <span>Edit</span>
+                              <MoreVertical size={15} />
                             </button>
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${isRunning ? 'btn-secondary' : 'btn-primary'}`}
-                              disabled={busyId === camp.id}
-                              onClick={() => handleToggleCampaign(camp)}
-                            >
-                              {isRunning ? (
-                                <>
-                                  <Pause size={13} /> {t(lang, 'pause')}
-                                </>
-                              ) : (
-                                <>
-                                  <Play size={13} /> {t(lang, 'start')}
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              disabled={busyId === camp.id}
-                              onClick={() => handleRunNow(camp)}
-                              title="Send 1 run immediately"
-                            >
-                              <Zap size={13} color="var(--accent-amber)" />
-                              <span className="hide-mobile">Run Now</span>
-                            </button>
-
-                            <div className="camp-menu-wrap">
-                              <button
-                                type="button"
-                                className="icon-btn"
-                                style={{ width: 32, height: 32 }}
-                                aria-label={`More actions for ${camp.name}`}
-                                aria-expanded={menuIsOpen}
-                                title="More actions"
-                                onClick={() => setOpenCampMenuId((cur) => (cur === camp.id ? null : camp.id))}
-                              >
-                                <MoreVertical size={14} />
-                              </button>
-                              {menuIsOpen && (
-                                <div className="camp-dropdown">
-                                  {camp.messages?.length > 0 && (
-                                    <button
-                                      type="button"
-                                      className="camp-dropdown-item"
-                                      onClick={() => {
-                                        setOpenCampMenuId(null);
-                                        setMessagesModal({
-                                          campaignName: camp.name,
-                                          contentMode: camp.contentMode,
-                                          messages: camp.messages || [],
-                                        });
-                                      }}
-                                    >
-                                      <MessageSquare size={14} color="var(--accent-blue)" />
-                                      View Messages
-                                    </button>
-                                  )}
+                            {menuIsOpen && (
+                              <div className="camp-dropdown">
+                                <button
+                                  type="button"
+                                  className="camp-dropdown-item"
+                                  onClick={() => {
+                                    setOpenCampMenuId(null);
+                                    setEditingCampaign(camp);
+                                  }}
+                                >
+                                  <Pencil size={14} color="var(--text-secondary)" />
+                                  Edit Campaign
+                                </button>
+                                <button
+                                  type="button"
+                                  className="camp-dropdown-item"
+                                  disabled={busyId === camp.id}
+                                  onClick={() => {
+                                    setOpenCampMenuId(null);
+                                    handleRunNow(camp);
+                                  }}
+                                >
+                                  <Zap size={14} color="var(--warning)" />
+                                  Run Now
+                                </button>
+                                {camp.messages?.length > 0 && (
                                   <button
                                     type="button"
                                     className="camp-dropdown-item"
                                     onClick={() => {
                                       setOpenCampMenuId(null);
-                                      setEditingCampaign(camp);
-                                    }}
-                                  >
-                                    <Mail size={14} color={camp.dmWebhookUrl ? 'var(--accent-green)' : 'var(--text-secondary)'} />
-                                    {camp.dmWebhookUrl ? 'DM Logs (Active)' : 'Configure DM Logs'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="camp-dropdown-item danger"
-                                    disabled={busyId === camp.id}
-                                    onClick={() => {
-                                      setOpenCampMenuId(null);
-                                      setConfirmAction({
-                                        title: 'Delete Campaign?',
-                                        message: `Permanently delete "${camp.name}"? This cannot be undone.`,
-                                        confirmLabel: 'Delete Campaign',
-                                        onConfirm: () => {
-                                          setConfirmAction(null);
-                                          handleDeleteCampaign(camp.id);
-                                        },
+                                      setMessagesModal({
+                                        campaignName: camp.name,
+                                        contentMode: camp.contentMode,
+                                        messages: camp.messages || [],
                                       });
                                     }}
                                   >
-                                    <Trash2 size={14} />
-                                    Delete Campaign
+                                    <MessageSquare size={14} color="var(--text-secondary)" />
+                                    View Messages
                                   </button>
-                                </div>
-                              )}
-                            </div>
+                                )}
+                                <button
+                                  type="button"
+                                  className="camp-dropdown-item"
+                                  onClick={() => {
+                                    setOpenCampMenuId(null);
+                                    openChannelsModal(camp);
+                                  }}
+                                >
+                                  <Hash size={14} color="var(--text-secondary)" />
+                                  Channels ({(camp.targetChannels || []).length})
+                                </button>
+                                <button
+                                  type="button"
+                                  className="camp-dropdown-item danger"
+                                  disabled={busyId === camp.id}
+                                  onClick={() => {
+                                    setOpenCampMenuId(null);
+                                    setConfirmAction({
+                                      title: 'Delete Campaign?',
+                                      message: `Permanently delete "${camp.name}"? This cannot be undone.`,
+                                      confirmLabel: 'Delete Campaign',
+                                      onConfirm: () => {
+                                        setConfirmAction(null);
+                                        handleDeleteCampaign(camp.id);
+                                      },
+                                    });
+                                  }}
+                                >
+                                  <Trash2 size={14} />
+                                  Delete Campaign
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
 
-                        <div className="campaign-stats" style={{ gap: 8 }}>
-                          <div className="stat-chip" title={`${camp.sentCount || 0} messages sent`}>
-                            <Send size={12} color="var(--accent-blue)" />
-                            <span className="stat-value">{camp.sentCount || 0} sent</span>
+                        {/* Minimal Metrics Grid */}
+                        <div className="autosender-meta-grid">
+                          <div>
+                            <div className="autosender-meta-label">Messages Sent</div>
+                            <div className="autosender-meta-val">{camp.sentCount || 0}</div>
                           </div>
-
-                          {(camp.failedCount || 0) > 0 && (
-                            <div className="stat-chip" title={`${camp.failedCount} failed`} style={{ color: '#f87171', borderColor: 'rgba(239, 68, 68, 0.3)' }}>
-                              <AlertTriangle size={12} />
-                              <span>{camp.failedCount} failed</span>
+                          <div>
+                            <div className="autosender-meta-label">Failed</div>
+                            <div className="autosender-meta-val" style={{ color: (camp.failedCount || 0) > 0 ? 'var(--danger)' : 'var(--text-primary)' }}>
+                              {camp.failedCount || 0}
                             </div>
-                          )}
-
-                          <div
-                            className="stat-chip"
-                            title={`Every ${camp.delayValue} ${camp.delayUnit} (±${camp.jitterPercent ?? 20}%)`}
-                          >
-                            <Clock size={12} color="var(--text-secondary)" />
-                            <span>
-                              Every {camp.delayValue}
-                              {camp.delayUnit === 'seconds'
-                                ? 's'
-                                : camp.delayUnit === 'minutes'
-                                  ? 'm'
-                                  : 'h'}
-                            </span>
                           </div>
-
-                          <button
-                            type="button"
-                            className="stat-chip stat-chip-btn"
-                            onClick={() => openChannelsModal(camp)}
-                            title="View configured Discord channels"
-                          >
-                            <Hash size={12} color="var(--accent-blue)" />
-                            <span>
-                              {(camp.targetChannels || []).length} channel{(camp.targetChannels || []).length === 1 ? '' : 's'}
-                            </span>
-                          </button>
-
-                          {camp.dmWebhookUrl && (
-                            <div
-                              className="stat-chip"
-                              title="DM & ping webhook logging active"
-                              style={{ borderColor: 'rgba(76, 131, 245, 0.35)', color: '#93c5fd' }}
+                          <div>
+                            <div className="autosender-meta-label">Interval</div>
+                            <div className="autosender-meta-val">{intervalStr}</div>
+                          </div>
+                          <div>
+                            <div className="autosender-meta-label">Channels</div>
+                            <button
+                              type="button"
+                              onClick={() => openChannelsModal(camp)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                color: 'var(--text-primary)',
+                                fontSize: 14,
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                              }}
+                              title="Click to view Discord channel names"
                             >
-                              <Mail size={12} />
-                              <span>DM Log</span>
+                              #{(camp.targetChannels || []).length}
+                            </button>
+                          </div>
+                          <div>
+                            <div className="autosender-meta-label">{isRunning && camp.nextRunAt ? 'Next Run' : 'Created'}</div>
+                            <div className="autosender-meta-val" style={{ fontSize: 13 }}>
+                              {isRunning && camp.nextRunAt ? formatRelativeNext(camp.nextRunAt) : createdStr}
                             </div>
-                          )}
-
-                          {isRunning && camp.nextRunAt && <NextRunBadge iso={camp.nextRunAt} />}
+                          </div>
                         </div>
 
                         {(camp.lastError || isFailed) && (
@@ -1254,52 +1184,86 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              gap: 10,
+                              gap: 8,
                               flexWrap: 'wrap',
-                              fontSize: 12.5,
-                              color: isFailed ? '#fca5a5' : 'var(--accent-amber)',
-                              background: isFailed ? 'rgba(239, 68, 68, 0.08)' : 'rgba(216, 172, 85, 0.08)',
-                              border: isFailed ? '1px solid rgba(239, 68, 68, 0.25)' : '1px solid rgba(216, 172, 85, 0.25)',
-                              padding: '9px 12px',
-                              borderRadius: 9,
+                              fontSize: 12,
+                              color: isFailed ? 'var(--danger)' : 'var(--warning)',
+                              background: isFailed ? 'var(--danger-bg)' : 'var(--warning-bg)',
+                              border: isFailed ? '1px solid rgba(245, 34, 45, 0.3)' : '1px solid rgba(234, 179, 8, 0.3)',
+                              padding: '8px 10px',
+                              borderRadius: 8,
                               wordBreak: 'break-word',
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-                              <AlertTriangle size={14} style={{ flexShrink: 0 }} />
-                              <span>
-                                {camp.lastError ||
-                                  (!acc
-                                    ? 'The connected Discord account was removed. Edit this campaign to select an active account.'
-                                    : 'Discord token is invalid or expired. Re-verify the connected account to resume sending.')}
-                              </span>
-                            </div>
-                            <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                              {acc && acc.status === 'invalid' ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => handleVerifyAccount(acc.id)}
-                                >
-                                  <RefreshCw size={12} /> Re-verify Account
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  onClick={() => setEditingCampaign(camp)}
-                                >
-                                  <Pencil size={12} /> Fix Campaign
-                                </button>
-                              )}
-                            </div>
+                            <span>
+                              {camp.lastError ||
+                                (!acc
+                                  ? 'Connected account removed. Edit campaign to re-assign.'
+                                  : 'Account token invalid. Re-verify to resume.')}
+                            </span>
+                            {acc && acc.status === 'invalid' ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => handleVerifyAccount(acc.id)}
+                              >
+                                Re-verify
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => setEditingCampaign(camp)}
+                              >
+                                Edit
+                              </button>
+                            )}
                           </div>
                         )}
+
+                        {/* Full-width Bottom Toggle Button */}
+                        <button
+                          type="button"
+                          className={`btn ${isRunning ? 'btn-secondary' : 'btn-primary'}`}
+                          style={{ width: '100%', minHeight: 38, fontSize: 13.5, marginTop: 'auto' }}
+                          disabled={busyId === camp.id}
+                          onClick={() => handleToggleCampaign(camp)}
+                        >
+                          {isRunning ? (
+                            <>
+                              <Pause size={14} /> Pause Campaign
+                            </>
+                          ) : (
+                            <>
+                              <Play size={14} /> Start Campaign
+                            </>
+                          )}
+                        </button>
                       </div>
                     );
                   })}
                 </div>
               )}
+            </section>
+
+            {/* Daily Usage Card */}
+            <section className="card anim-fade-up" style={{ padding: '20px 22px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+                <h2 className="card-title" style={{ margin: 0, fontSize: 18 }}>Daily Usage</h2>
+                <ResetCountdown label={t(lang, 'resetsIn')} />
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 13.5, marginBottom: 8 }}>
+                <span style={{ color: 'var(--text-secondary)' }}>{t(lang, 'messagesSentToday')}</span>
+                <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                  {dailySent} / {hasLimit ? dailyLimit : '∞ Unlimited'}
+                </span>
+              </div>
+              <div className="progress-track" style={{ margin: '0 0 10px' }}>
+                <div className="progress-fill" style={{ width: `${dailyPct}%` }} />
+              </div>
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
+                Plan: {isPremium ? 'Premium' : (user.plan || 'Free')}
+              </div>
             </section>
 
             {/* Standalone DM Auto-Responder (Premium, Collapsible Dropdown) */}

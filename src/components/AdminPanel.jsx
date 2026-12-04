@@ -713,8 +713,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
               gap: 10,
               padding: '8px 12px',
               borderRadius: 8,
-              background: selectedIds.length > 0 ? 'rgba(59, 130, 246, 0.1)' : '#0e0e13',
-              border: selectedIds.length > 0 ? '1px solid rgba(59, 130, 246, 0.35)' : '1px solid #1f1f27',
+              background: selectedIds.length > 0 ? '#1C2D4D' : '#111111',
+              border: selectedIds.length > 0 ? '1px solid #4A83FF' : '1px solid #262626',
               marginBottom: 14,
               fontSize: 12.5,
             }}
@@ -817,7 +817,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                           padding: '12px 13px',
                           borderRadius: 10,
                           cursor: 'pointer',
-                          background: isFocused ? 'rgba(76, 131, 245, 0.12)' : '#141419',
+                          background: isFocused ? 'rgba(76, 131, 245, 0.12)' : '#1B1B1B',
                           border: isFocused
                             ? '1px solid rgba(76, 131, 245, 0.55)'
                             : '1px solid var(--border-subtle)',
@@ -955,8 +955,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                   <div
                     style={{
                       borderRadius: 14,
-                      background: '#11141c',
-                      border: '1px solid #252b39',
+                      background: '#171717',
+                      border: '1px solid #262626',
                       display: 'flex',
                       flexDirection: 'column',
                       overflow: 'hidden',
@@ -966,8 +966,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                     <div
                       style={{
                         padding: '14px 18px',
-                        background: '#171b26',
-                        borderBottom: '1px solid #252b39',
+                        background: '#1B1B1B',
+                        borderBottom: '1px solid #262626',
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
@@ -1080,7 +1080,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                     <div
                       style={{
                         padding: '16px 18px',
-                        background: '#0d1017',
+                        background: '#111111',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 16,
@@ -1104,7 +1104,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                                   borderRadius: '50%',
                                   objectFit: 'cover',
                                   flexShrink: 0,
-                                  border: isAdminMsg ? '1.5px solid #5865F2' : '1px solid #2b3140',
+                                  border: isAdminMsg ? '1.5px solid #5865F2' : '1px solid #262626',
                                 }}
                               />
                             ) : (
@@ -1113,7 +1113,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                                   width: 38,
                                   height: 38,
                                   borderRadius: '50%',
-                                  background: isAdminMsg ? '#5865F2' : '#252b39',
+                                  background: isAdminMsg ? '#5865F2' : '#262626',
                                   color: '#ffffff',
                                   fontSize: 12.5,
                                   fontWeight: 700,
@@ -1143,7 +1143,7 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                                     fontWeight: 700,
                                     padding: '1px 6px',
                                     borderRadius: 4,
-                                    background: isAdminMsg ? '#5865F2' : '#252b39',
+                                    background: isAdminMsg ? '#5865F2' : '#262626',
                                     color: isAdminMsg ? '#ffffff' : '#a0a8b8',
                                     letterSpacing: '0.03em',
                                   }}
@@ -1176,8 +1176,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                     <div
                       style={{
                         padding: '12px 18px',
-                        background: '#131722',
-                        borderTop: '1px solid #252b39',
+                        background: '#171717',
+                        borderTop: '1px solid #262626',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 10,
@@ -1260,8 +1260,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                     <div
                       style={{
                         padding: '12px 16px 14px',
-                        background: '#11141c',
-                        borderTop: '1px solid #202534',
+                        background: '#171717',
+                        borderTop: '1px solid #242424',
                         display: 'flex',
                         flexDirection: 'column',
                         gap: 8,
@@ -1292,8 +1292,8 @@ export function AdminPanel({ activeTab = 'tickets' }) {
                           gap: 8,
                           padding: '6px 10px',
                           borderRadius: 10,
-                          background: '#1d212b',
-                          border: '1px solid #2c3345',
+                          background: '#1B1B1B',
+                          border: '1px solid #303030',
                         }}
                       >
                         <button

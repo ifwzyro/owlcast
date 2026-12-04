@@ -242,7 +242,7 @@ export function OnboardingTour({ open, onClose }) {
           style={{
             fontSize: 12,
             color: '#93c5fd',
-            background: 'rgba(59, 130, 246, 0.1)',
+            background: '#1C2D4D',
             border: '1px solid rgba(59, 130, 246, 0.25)',
             borderRadius: 8,
             padding: '7px 10px',

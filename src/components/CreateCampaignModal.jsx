@@ -322,7 +322,7 @@ export function CreateCampaignModal({
                 </span>
               </span>
               {dmWebhookUrl.trim() && (
-                <span className="stat-chip" style={{ borderColor: 'rgba(99, 102, 241, 0.35)', color: '#a5b4fc' }}>
+                <span className="stat-chip" style={{ borderColor: '#4A83FF', color: '#a5b4fc' }}>
                   <Mail size={12} />
                   <span>DM Logging</span>
                 </span>
@@ -698,8 +698,8 @@ export function CreateCampaignModal({
                     style={{
                       padding: '10px 12px',
                       borderRadius: 8,
-                      background: '#0d0d12',
-                      border: '1px solid #202029',
+                      background: '#111111',
+                      border: '1px solid #262626',
                     }}
                   >
                     <div
@@ -740,8 +740,8 @@ export function CreateCampaignModal({
                       justifyContent: 'space-between',
                       padding: '9px 12px',
                       borderRadius: 8,
-                      background: '#0d0d12',
-                      border: '1px solid #202029',
+                      background: '#111111',
+                      border: '1px solid #262626',
                     }}
                   >
                     <span style={{ color: '#e4e4e7', fontSize: 12.5 }}>
@@ -764,8 +764,8 @@ export function CreateCampaignModal({
                       justifyContent: 'space-between',
                       padding: '9px 12px',
                       borderRadius: 8,
-                      background: '#0d0d12',
-                      border: '1px solid #202029',
+                      background: '#111111',
+                      border: '1px solid #262626',
                     }}
                   >
                     <span style={{ color: '#e4e4e7', fontSize: 12.5 }}>
@@ -874,7 +874,7 @@ export function CreateCampaignModal({
                       gap: 12,
                       padding: '10px 12px',
                       borderRadius: 10,
-                      background: '#0d0d12',
+                      background: '#111111',
                       border: '1px solid #22222b',
                     }}
                   >
@@ -884,7 +884,7 @@ export function CreateCampaignModal({
                         height: 24,
                         borderRadius: 999,
                         background: 'rgba(59, 130, 246, 0.16)',
-                        border: '1px solid rgba(59, 130, 246, 0.35)',
+                        border: '1px solid #4A83FF',
                         color: '#60a5fa',
                         fontSize: 12,
                         fontWeight: 700,
@@ -913,7 +913,7 @@ export function CreateCampaignModal({
                   marginTop: 12,
                   padding: '8px 10px',
                   borderRadius: 8,
-                  background: '#0b0b0f',
+                  background: '#111111',
                   border: '1px dashed #2a2a36',
                   fontSize: 11.5,
                   color: '#93c5fd',

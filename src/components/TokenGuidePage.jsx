@@ -233,7 +233,7 @@ export function TokenGuidePage({ onNavigate }) {
                         ? '1px solid rgba(96, 165, 250, 0.7)'
                         : '1px solid var(--border)',
                       background: isActive
-                        ? 'rgba(59, 130, 246, 0.1)'
+                        ? '#1C2D4D'
                         : 'rgba(255, 255, 255, 0.02)',
                       transition: 'all 0.25s ease',
                     }}

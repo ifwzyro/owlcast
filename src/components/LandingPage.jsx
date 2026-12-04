@@ -74,8 +74,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               marginBottom: 4,
               padding: '5px 12px',
               fontSize: 12.5,
-              borderColor: 'rgba(76, 131, 245, 0.28)',
-              background: 'rgba(76, 131, 245, 0.08)',
+              borderColor: 'var(--border)',
+              background: 'var(--surface)',
             }}
           >
             <WandIcon size={13} color="var(--accent-blue)" />
@@ -166,8 +166,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   gap: 14,
                   padding: '18px 20px',
                   borderRadius: 12,
-                  background: 'linear-gradient(180deg, rgba(76, 131, 245, 0.1) 0%, rgba(21, 25, 36, 0.96) 100%)',
-                  border: '1px solid rgba(76, 131, 245, 0.28)',
+                  background: 'var(--surface-secondary)',
+                  border: '1px solid var(--border)',
                 }}
               >
                 <div>
@@ -198,8 +198,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   className="campaign-item"
                   style={{
                     margin: 0,
-                    background: '#151924',
-                    borderColor: '#283042',
+                    background: '#1B1B1B',
+                    borderColor: '#262626',
                     padding: '18px 20px',
                     borderRadius: 12,
                   }}
@@ -235,8 +235,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   className="campaign-item hide-mobile"
                   style={{
                     margin: 0,
-                    background: '#151924',
-                    borderColor: '#283042',
+                    background: '#1B1B1B',
+                    borderColor: '#262626',
                     padding: '18px 20px',
                     borderRadius: 12,
                   }}
@@ -386,8 +386,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
             <div
               style={{
-                background: '#080A0F',
-                border: '1px solid #252B39',
+                background: '#0A0A0A',
+                border: '1px solid #262626',
                 borderRadius: 12,
                 padding: '20px 22px',
                 display: 'flex',
@@ -416,11 +416,11 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 style={{
                   padding: '14px 16px',
                   borderRadius: 10,
-                  background: '#171B26',
+                  background: '#1B1B1B',
                   border:
                     encPhase === 2
                       ? '1px solid rgba(54, 201, 143, 0.45)'
-                      : '1px solid rgba(76, 131, 245, 0.4)',
+                      : '1px solid #4A83FF',
                   fontSize: 12.5,
                   color: encPhase === 2 ? 'var(--accent-green)' : encPhase === 1 ? 'var(--accent-amber)' : 'var(--text-primary)',
                   wordBreak: 'break-all',
@@ -531,8 +531,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <div style={{ display: 'grid', gap: 14 }}>
               <div
                 style={{
-                  background: '#080A0F',
-                  border: '1px solid #252B39',
+                  background: '#0A0A0A',
+                  border: '1px solid #262626',
                   borderRadius: 12,
                   padding: '18px 20px',
                   fontSize: 13.5,
@@ -556,8 +556,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     marginTop: 10,
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: '#171B26',
-                    border: '1px solid #252B39',
+                    background: '#1B1B1B',
+                    border: '1px solid #262626',
                     color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
@@ -571,8 +571,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
               <div
                 style={{
-                  background: '#080A0F',
-                  border: '1px solid #252B39',
+                  background: '#0A0A0A',
+                  border: '1px solid #262626',
                   borderRadius: 12,
                   padding: '18px 20px',
                   fontSize: 13.5,
@@ -593,8 +593,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     marginTop: 10,
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: '#171B26',
-                    border: '1px solid #252B39',
+                    background: '#1B1B1B',
+                    border: '1px solid #262626',
                     color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
@@ -614,7 +614,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           className="card anim-fade-up"
           style={{
             borderColor: 'rgba(216, 172, 85, 0.24)',
-            background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.035) 0%, #10131B 55%)',
+            background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.035) 0%, #171717 55%)',
           }}
         >
           <div className="pill-tag" style={{ marginBottom: 12, color: 'var(--accent-amber)', borderColor: 'rgba(216, 172, 85, 0.28)', background: 'rgba(216, 172, 85, 0.08)' }}>
@@ -658,8 +658,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
             <div
               style={{
-                background: '#080A0F',
-                border: '1px solid #252B39',
+                background: '#0A0A0A',
+                border: '1px solid #262626',
                 borderRadius: 12,
                 padding: '20px 22px',
                 display: 'flex',
@@ -678,8 +678,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               <div
                 style={{
                   alignSelf: 'flex-start',
-                  background: '#171B26',
-                  border: '1px solid #252B39',
+                  background: '#1B1B1B',
+                  border: '1px solid #262626',
                   borderRadius: '12px 12px 12px 3px',
                   padding: '11px 15px',
                   fontSize: 14,
@@ -699,8 +699,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 <div
                   style={{
                     alignSelf: 'flex-end',
-                    background: 'rgba(76, 131, 245, 0.14)',
-                    border: '1px solid rgba(76, 131, 245, 0.32)',
+                    background: 'var(--info-bg)',
+                    border: '1px solid var(--border)',
                     borderRadius: '12px 12px 3px 12px',
                     padding: '11px 15px',
                     fontSize: 14,
@@ -784,7 +784,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 justifyContent: 'space-between',
                 gap: 24,
                 borderColor: 'rgba(216, 172, 85, 0.36)',
-                background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.06) 0%, #10131B 58%)',
+                background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.06) 0%, #171717 58%)',
                 boxShadow: '0 24px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(216, 172, 85, 0.14)',
               }}
             >
@@ -900,8 +900,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           style={{
             textAlign: 'center',
             padding: '40px 28px',
-            background: 'linear-gradient(180deg, rgba(76, 131, 245, 0.08) 0%, #10131B 100%)',
-            borderColor: 'rgba(76, 131, 245, 0.28)',
+            background: 'var(--surface)',
+            borderColor: 'var(--border)',
           }}
         >
           <h2

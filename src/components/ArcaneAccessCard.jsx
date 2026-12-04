@@ -6,11 +6,11 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
   return (
     <div
       style={{
-        background: 'linear-gradient(165deg, rgba(76, 131, 245, 0.1) 0%, #10131B 58%)',
-        border: '1px solid #2A3244',
+        background: 'var(--surface)',
+        border: '1px solid var(--border)',
         borderRadius: 16,
         padding: '26px 24px',
-        boxShadow: '0 24px 60px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.04)',
+        boxShadow: '0 20px 48px rgba(0, 0, 0, 0.5)',
         display: 'flex',
         flexDirection: 'column',
         gap: 18,
@@ -36,8 +36,8 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
 
       <div
         style={{
-          background: '#080A0F',
-          border: '1px solid #252B39',
+          background: '#0A0A0A',
+          border: '1px solid #262626',
           borderRadius: 12,
           padding: '14px 16px',
           display: 'flex',

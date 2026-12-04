@@ -240,8 +240,8 @@ export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmai
                       key={t.id}
                       style={{
                         borderRadius: 14,
-                        background: '#11141c',
-                        border: '1px solid #252b39',
+                        background: '#171717',
+                        border: '1px solid #262626',
                         overflow: 'hidden',
                         display: 'flex',
                         flexDirection: 'column',
@@ -251,8 +251,8 @@ export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmai
                       <div
                         style={{
                           padding: '14px 18px',
-                          background: '#171b26',
-                          borderBottom: '1px solid #252b39',
+                          background: '#1B1B1B',
+                          borderBottom: '1px solid #262626',
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
@@ -362,7 +362,7 @@ export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmai
                                     borderRadius: '50%',
                                     objectFit: 'cover',
                                     flexShrink: 0,
-                                    border: isAdminMsg ? '1.5px solid #5865F2' : '1px solid #2b3140',
+                                    border: isAdminMsg ? '1.5px solid #5865F2' : '1px solid #262626',
                                   }}
                                 />
                               ) : (
@@ -371,7 +371,7 @@ export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmai
                                     width: 34,
                                     height: 34,
                                     borderRadius: '50%',
-                                    background: isAdminMsg ? '#5865F2' : '#252b39',
+                                    background: isAdminMsg ? '#5865F2' : '#262626',
                                     color: '#ffffff',
                                     fontSize: 11.5,
                                     fontWeight: 700,
@@ -395,7 +395,7 @@ export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmai
                                       fontWeight: 700,
                                       padding: '1px 6px',
                                       borderRadius: 4,
-                                      background: isAdminMsg ? '#5865F2' : '#252b39',
+                                      background: isAdminMsg ? '#5865F2' : '#262626',
                                       color: isAdminMsg ? '#ffffff' : '#a0a8b8',
                                     }}
                                   >
@@ -428,8 +428,8 @@ export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmai
                         <div
                           style={{
                             padding: '11px 18px',
-                            background: '#0d1017',
-                            borderTop: '1px solid #202534',
+                            background: '#111111',
+                            borderTop: '1px solid #242424',
                             fontSize: 12.5,
                             color: 'var(--text-muted)',
                             display: 'flex',
@@ -444,8 +444,8 @@ export function TicketsPage({ onNavigate, isAuthenticated, user = null, userEmai
                         <div
                           style={{
                             padding: '12px 16px',
-                            background: '#0d1017',
-                            borderTop: '1px solid #202534',
+                            background: '#111111',
+                            borderTop: '1px solid #242424',
                             display: 'flex',
                             alignItems: 'center',
                             gap: 8,
