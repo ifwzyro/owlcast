@@ -783,7 +783,14 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             })()}
 
             {/* Your Discord Accounts */}
-            <section className="card anim-fade-up" style={{ padding: '20px 22px' }}>
+            <section
+              className="card anim-fade-up"
+              style={{
+                padding: '20px 22px',
+                position: 'relative',
+                zIndex: openAccountMenuId ? 30 : 2,
+              }}
+            >
               <div className="card-header" style={{ marginBottom: 14 }}>
                 <div>
                   <h2 className="card-title">
@@ -936,7 +943,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             </section>
 
             {/* Owlcast Campaigns */}
-            <section className="card anim-fade-up" data-tour="campaigns-section" style={{ padding: '22px' }}>
+            <section
+              className="card anim-fade-up"
+              data-tour="campaigns-section"
+              style={{
+                padding: '22px',
+                position: 'relative',
+                zIndex: openCampMenuId ? 30 : 1,
+              }}
+            >
               <div className="card-header" style={{ marginBottom: 16 }}>
                 <div>
                   <h2 className="card-title" style={{ fontSize: 18 }}>{t(lang, 'campaignsTitle')}</h2>
