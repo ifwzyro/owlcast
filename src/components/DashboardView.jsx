@@ -156,6 +156,8 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [refCopied, setRefCopied] = useState(false);
   const [showReferralModal, setShowReferralModal] = useState(false);
   const [rewardDays, setRewardDays] = useState(2);
+  const [togglingIds, setTogglingIds] = useState({});
+  const loadEpochRef = React.useRef(0);
 
   const showToast = useCallback((msg) => {
     setToast(msg);
@@ -163,8 +165,10 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   }, []);
 
   const loadAll = useCallback(async () => {
+    const reqEpoch = loadEpochRef.current;
     try {
       const res = await api.getDashboard();
+      if (reqEpoch !== loadEpochRef.current) return;
       const accs = res.accounts || [];
       setAccounts(accs);
       setCampaigns(res.campaigns || []);
@@ -246,21 +250,31 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   }
 
   async function handleToggleCampaign(campaign) {
-    if (busyId) return;
+    if (togglingIds[campaign.id] || bulkBusy) return;
     const nextStatus = campaign.status === 'running' ? 'paused' : 'running';
-    setBusyId(campaign.id);
+    loadEpochRef.current += 1;
+    setTogglingIds((prev) => ({ ...prev, [campaign.id]: true }));
     setCampaigns((prev) =>
       prev.map((c) => (c.id === campaign.id ? { ...c, status: nextStatus } : c))
     );
     try {
-      await api.updateCampaign(campaign.id, { status: nextStatus });
+      const res = await api.updateCampaign(campaign.id, { status: nextStatus });
+      if (res?.campaign) {
+        setCampaigns((prev) =>
+          prev.map((c) => (c.id === campaign.id ? res.campaign : c))
+        );
+      }
       await loadAll();
       showToast(nextStatus === 'running' ? `Started "${campaign.name}"` : `Paused "${campaign.name}"`);
     } catch (err) {
       await loadAll();
       showToast(err.message);
     } finally {
-      setBusyId(null);
+      setTogglingIds((prev) => {
+        const next = { ...prev };
+        delete next[campaign.id];
+        return next;
+      });
     }
   }
 
@@ -304,6 +318,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     if (bulkBusy || campaigns.length === 0) return;
     const anyRunning = campaigns.some((c) => c.status === 'running');
     const nextStatus = anyRunning ? 'paused' : 'running';
+    loadEpochRef.current += 1;
     setBulkBusy(true);
     setCampaigns((prev) => prev.map((c) => ({ ...c, status: nextStatus })));
     try {
@@ -1448,11 +1463,13 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                         <button
                           type="button"
                           className={`btn ${isRunning ? 'btn-secondary' : 'btn-primary'}`}
-                          style={{ width: '100%', minHeight: 38, fontSize: 13.5, marginTop: 'auto' }}
-                          disabled={busyId === camp.id}
+                          style={{ width: '100%', minHeight: 38, fontSize: 13.5, marginTop: 'auto', position: 'relative', zIndex: 2, cursor: togglingIds[camp.id] ? 'wait' : 'pointer' }}
+                          disabled={Boolean(togglingIds[camp.id])}
                           onClick={() => handleToggleCampaign(camp)}
                         >
-                          {isRunning ? (
+                          {togglingIds[camp.id] ? (
+                            isRunning ? 'Pausing...' : 'Starting...'
+                          ) : isRunning ? (
                             <>
                               <Pause size={14} /> Pause Campaign
                             </>
