@@ -775,6 +775,16 @@ var defaultRESTProxies = []string{
 	"23.26.71.145:5628:rieewaaq:zw1dwmm00dlk",
 	"104.239.107.47:5699:rieewaaq:zw1dwmm00dlk",
 	"23.27.208.120:5830:rieewaaq:zw1dwmm00dlk",
+	"45.38.107.97:6014:xquiojnr:jqxrllwaoovq",
+	"198.23.243.226:6361:xquiojnr:jqxrllwaoovq",
+	"38.154.185.97:6370:xquiojnr:jqxrllwaoovq",
+	"191.96.254.138:6185:xquiojnr:jqxrllwaoovq",
+	"198.46.161.42:5092:xquiojnr:jqxrllwaoovq",
+	"64.137.10.153:5803:xquiojnr:jqxrllwaoovq",
+	"104.164.49.38:7693:xquiojnr:jqxrllwaoovq",
+	"23.26.71.145:5628:xquiojnr:jqxrllwaoovq",
+	"104.239.107.47:5699:xquiojnr:jqxrllwaoovq",
+	"23.27.208.120:5830:xquiojnr:jqxrllwaoovq",
 }
 
 func parseRESTProxyURL(raw string) (*url.URL, error) {
@@ -2544,10 +2554,6 @@ func (s *Server) withAuth(handler func(http.ResponseWriter, *http.Request, *User
 
 func (s *Server) withApproved(handler func(http.ResponseWriter, *http.Request, *User)) http.HandlerFunc {
 	return s.withAuth(func(w http.ResponseWriter, r *http.Request, user *User) {
-		if strings.EqualFold(user.Plan, "PENDING") && user.Role != "admin" {
-			writeError(w, http.StatusForbidden, "Your account is pending approval. Submit an Ask Access ticket first.")
-			return
-		}
 		handler(w, r, user)
 	})
 }
@@ -2626,10 +2632,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if matched.Revoked || isUserExpired(*matched) {
 		if isUserExpired(*matched) {
 			go revokeExpiredUsers(s.store)
-			writeError(w, http.StatusForbidden, "Your invite has expired and been revoked.")
+			writeError(w, http.StatusForbidden, "Your 7-day free trial has ended. If you liked Owlcast and enjoyed its free trial, buy a subscription by creating a ticket in our Discord server.")
 			return
 		}
-		writeError(w, http.StatusForbidden, "Your invite has been revoked by the administrator.")
+		writeError(w, http.StatusForbidden, "Your access has expired or been revoked. Create a ticket in our Discord server to renew your subscription.")
 		return
 	}
 	isAdmin := strings.EqualFold(matched.Email, AdminEmail) || matched.Role == "admin"
@@ -2820,8 +2826,15 @@ func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Reque
 			if db.Users[idx].Name == "" || db.Users[idx].Provider == "discord" {
 				db.Users[idx].Name = displayName
 			}
+			if strings.EqualFold(db.Users[idx].Plan, "PENDING") {
+				db.Users[idx].Plan = "TRIAL"
+				if strings.TrimSpace(db.Users[idx].ExpiresAt) == "" {
+					db.Users[idx].ExpiresAt = time.Now().UTC().Add(7 * 24 * time.Hour).Format(time.RFC3339)
+				}
+			}
 			matched = db.Users[idx]
 		} else {
+			now := time.Now().UTC()
 			created := User{
 				ID:              NewID(),
 				Email:           cleanEmail,
@@ -2831,11 +2844,13 @@ func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Reque
 				DiscordUsername: dUser.Username,
 				Role:            "user",
 				Revoked:         false,
-				InvitedBy:       "discord-oauth",
+				ExpiresAt:       now.Add(7 * 24 * time.Hour).Format(time.RFC3339),
+				DailyLimit:      0,
+				InvitedBy:       "free-trial",
 				Provider:        "discord",
-				Plan:            "PENDING",
+				Plan:            "TRIAL",
 				Language:        "en",
-				CreatedAt:       time.Now().UTC().Format(time.RFC3339),
+				CreatedAt:       now.Format(time.RFC3339),
 			}
 			db.Users = append(db.Users, created)
 			matched = created
@@ -2847,10 +2862,10 @@ func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Reque
 	if matched.Revoked || isUserExpired(matched) {
 		if isUserExpired(matched) {
 			go revokeExpiredUsers(s.store)
-			http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Your invite has expired and been revoked."), http.StatusFound)
+			http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("trial_expired"), http.StatusFound)
 			return
 		}
-		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("Your access has been revoked by the administrator."), http.StatusFound)
+		http.Redirect(w, r, "/login?oauth_error="+url.QueryEscape("trial_revoked"), http.StatusFound)
 		return
 	}
 	if !isAdmin && matched.BoundIP != "" && matched.BoundIP != ip {
@@ -3239,6 +3254,33 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, user *Us
 			writeError(w, http.StatusBadRequest, "Invalid body")
 			return
 		}
+		isAdminPre := user.Role == "admin" || strings.EqualFold(user.Email, AdminEmail)
+		if !isAdminPre {
+			maxAccounts := 2
+			if isPremiumUser(*user) {
+				maxAccounts = 10
+			} else if strings.EqualFold(user.Plan, "TRIAL") || strings.EqualFold(user.Plan, "FREE") {
+				maxAccounts = 1
+			}
+			userAccCount := 0
+			s.store.Read(func(db Database) {
+				for i := range db.Accounts {
+					if db.Accounts[i].UserID == user.ID {
+						userAccCount++
+					}
+				}
+			})
+			if userAccCount >= maxAccounts {
+				if isPremiumUser(*user) {
+					writeError(w, http.StatusForbidden, "Premium plan includes up to 10 Discord accounts.")
+				} else if strings.EqualFold(user.Plan, "TRIAL") || strings.EqualFold(user.Plan, "FREE") {
+					writeError(w, http.StatusForbidden, "7-day Free Trial includes 1 Discord account. Buy a subscription in our Discord server for up to 10 accounts.")
+				} else {
+					writeError(w, http.StatusForbidden, "Standard plan includes up to 2 Discord accounts. Upgrade to Premium ($4.99 / 2w) for up to 10 accounts.")
+				}
+				return
+			}
+		}
 		ver := s.engine.VerifyToken(r.Context(), body.Token)
 		if !ver.Valid {
 			writeError(w, http.StatusBadRequest, ver.Error)
@@ -3274,12 +3316,16 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, user *Us
 				maxAccounts := 2
 				if isPremiumUser(*user) {
 					maxAccounts = 10
+				} else if strings.EqualFold(user.Plan, "TRIAL") || strings.EqualFold(user.Plan, "FREE") {
+					maxAccounts = 1
 				}
 				if userAccCount >= maxAccounts {
 					if isPremiumUser(*user) {
 						limitErr = "Premium plan includes up to 10 Discord accounts."
+					} else if strings.EqualFold(user.Plan, "TRIAL") || strings.EqualFold(user.Plan, "FREE") {
+						limitErr = "7-day Free Trial includes 1 Discord account. Buy a subscription in our Discord server for up to 10 accounts."
 					} else {
-						limitErr = "Free/Standard plan includes up to 2 Discord accounts. Upgrade to Premium ($4.99 / 2w) for up to 10 accounts."
+						limitErr = "Standard plan includes up to 2 Discord accounts. Upgrade to Premium ($4.99 / 2w) for up to 10 accounts."
 					}
 					return
 				}
@@ -3546,6 +3592,7 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 		}
 
 		accountExists := false
+		userCampCount := 0
 		s.store.Read(func(db Database) {
 			for _, a := range db.Accounts {
 				if a.ID == body.AccountID && a.UserID == user.ID {
@@ -3553,9 +3600,19 @@ func (s *Server) handleCampaigns(w http.ResponseWriter, r *http.Request, user *U
 					break
 				}
 			}
+			for _, c := range db.Campaigns {
+				if c.UserID == user.ID {
+					userCampCount++
+				}
+			}
 		})
 		if !accountExists {
 			writeError(w, http.StatusBadRequest, "Selected Discord account not found.")
+			return
+		}
+		isAdmin := strings.EqualFold(user.Email, AdminEmail) || user.Role == "admin"
+		if !isAdmin && !isPremiumUser(*user) && (strings.EqualFold(user.Plan, "TRIAL") || strings.EqualFold(user.Plan, "FREE")) && userCampCount >= 5 {
+			writeError(w, http.StatusForbidden, "7-day Free Trial includes up to 5 campaigns max. Buy a subscription by creating a ticket in our Discord server.")
 			return
 		}
 

@@ -4,7 +4,6 @@ import { api, clearStoredAuth, getStoredAuth, setStoredAuth } from './api.js';
 import { LandingPage } from './components/LandingPage.jsx';
 import { DocsPage } from './components/DocsPage.jsx';
 import { FaqPage } from './components/FaqPage.jsx';
-import { TicketsPage } from './components/TicketsPage.jsx';
 import { ChangelogPage } from './components/ChangelogPage.jsx';
 import { LegalPage } from './components/LegalPage.jsx';
 import { LoginView } from './components/LoginView.jsx';
@@ -13,14 +12,12 @@ import { AdminPanel } from './components/AdminPanel.jsx';
 import { TokenGuidePage } from './components/TokenGuidePage.jsx';
 import { CircuitLoader } from './components/CircuitLoader.jsx';
 import { PublicHeader } from './components/PublicHeader.jsx';
-import { TicketModal } from './components/TicketModal.jsx';
 import { OwlWizardLogo } from './components/WizardIcons.jsx';
 
 const PATH_TO_PAGE = {
   '/': 'landing',
   '/docs': 'docs',
   '/faq': 'faq',
-  '/tickets': 'tickets',
   '/changelog': 'changelog',
   '/privacy': 'privacy',
   '/terms': 'terms',
@@ -35,7 +32,6 @@ const PAGE_TO_PATH = {
   landing: '/',
   docs: '/docs',
   faq: '/faq',
-  tickets: '/tickets',
   changelog: '/changelog',
   privacy: '/privacy',
   terms: '/terms',
@@ -100,8 +96,7 @@ export function App() {
   const [user, setUser] = useState(() => getStoredAuth().user);
   const [checking, setChecking] = useState(true);
   const [page, setPage] = useState(() => getPageFromPath());
-  const [adminTab, setAdminTab] = useState('tickets');
-  const [showPendingTicket, setShowPendingTicket] = useState(false);
+  const [adminTab, setAdminTab] = useState('users');
 
   const navigate = useCallback((targetPage) => {
     const nextPath = PAGE_TO_PATH[targetPage] || '/';
@@ -189,17 +184,6 @@ export function App() {
         onNavigate={navigate}
         isAuthenticated={Boolean(user)}
         user={user}
-      />
-    );
-  }
-
-  if (page === 'tickets') {
-    return (
-      <TicketsPage
-        onNavigate={navigate}
-        isAuthenticated={Boolean(user)}
-        user={user}
-        userEmail={user?.email || ''}
       />
     );
   }
@@ -334,81 +318,6 @@ export function App() {
   }
 
   if (user && page === 'dashboard') {
-    if (String(user.plan || '').toUpperCase() === 'PENDING' && user.role !== 'admin') {
-      return (
-        <div className="app-shell">
-          <PublicHeader
-            page="dashboard"
-            onNavigate={navigate}
-            isAuthenticated={true}
-            user={user}
-          />
-          <main className="main-container" style={{ maxWidth: 640 }}>
-            <section className="card card-highlight anim-fade-up" style={{ textAlign: 'center', padding: '28px 24px' }}>
-              {user.avatar && (
-                <img
-                  src={user.avatar}
-                  alt={user.name}
-                  style={{ width: 64, height: 64, borderRadius: '50%', margin: '0 auto 12px', border: '2px solid rgba(96,165,250,0.45)' }}
-                />
-              )}
-              <div className="pill-tag" style={{ marginBottom: 10 }}>
-                Signed in as {user.name}
-              </div>
-              <h1 className="card-title" style={{ fontSize: 22, marginBottom: 8 }}>
-                Ask Access to Unlock Dashboard
-              </h1>
-              <p className="card-subtitle" style={{ marginBottom: 18 }}>
-                Your Discord account is connected. Submit an Ask Access ticket so an admin can
-                approve Standard or Premium access for your account.
-              </p>
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => setShowPendingTicket(true)}
-                >
-                  Ask Access Now
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => navigate('tickets')}
-                >
-                  My Tickets
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => window.location.reload()}
-                >
-                  Check Approval
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    clearStoredAuth();
-                    setUser(null);
-                    navigate('landing');
-                  }}
-                >
-                  Sign Out
-                </button>
-              </div>
-            </section>
-          </main>
-          {showPendingTicket && (
-            <TicketModal
-              defaultEmail={user.email || ''}
-              defaultSubject={`Ask Access — ${user.discordUsername ? `@${user.discordUsername}` : user.name}`}
-              onClose={() => setShowPendingTicket(false)}
-            />
-          )}
-        </div>
-      );
-    }
-
     return (
       <ErrorBoundary>
         <DashboardView

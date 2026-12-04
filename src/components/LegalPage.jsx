@@ -58,14 +58,15 @@ export function LegalPage({ type = 'privacy', onNavigate, isAuthenticated, user 
               <div>
                 <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>4. Support &amp; Removal Requests</h2>
                 <p style={{ margin: 0 }}>
-                  If you need assistance or want your workspace data removed, open a support ticket via the{' '}
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('tickets')}
-                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent-blue)', cursor: 'pointer', fontWeight: 600 }}
+                  If you need assistance or want your workspace data removed, create a ticket in our{' '}
+                  <a
+                    href="https://discord.gg/pPADBjhCas"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
                   >
-                    Tickets page
-                  </button>
+                    Discord server
+                  </a>
                   .
                 </p>
               </div>
@@ -75,7 +76,7 @@ export function LegalPage({ type = 'privacy', onNavigate, isAuthenticated, user 
               <div>
                 <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>1. Workspace Access &amp; Eligibility</h2>
                 <p style={{ margin: 0 }}>
-                  Owlcast is an invite-only automation workspace. Access is granted per account plan (Standard or Premium) and may include configured duration, account count, and daily message limits.
+                  Owlcast offers a 7-day free trial upon Discord sign-in (1 Discord account, up to 5 campaigns, no watermark, no credit card required) as well as paid Premium plans with expanded limits.
                 </p>
               </div>
               <div>
@@ -115,14 +116,15 @@ export function LegalPage({ type = 'privacy', onNavigate, isAuthenticated, user 
               <div>
                 <h2 style={{ fontSize: 17, color: 'var(--text-primary)', margin: '0 0 6px' }}>5. Support &amp; Contact</h2>
                 <p style={{ margin: 0 }}>
-                  For billing, access extensions, or technical questions, please submit a request on the{' '}
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('tickets')}
-                    style={{ background: 'none', border: 'none', padding: 0, color: 'var(--primary)', cursor: 'pointer', fontWeight: 600 }}
+                  For billing, subscriptions, or technical questions, please create a ticket in our{' '}
+                  <a
+                    href="https://discord.gg/pPADBjhCas"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ color: 'var(--primary)', fontWeight: 600, textDecoration: 'none' }}
                   >
-                    Tickets page
-                  </button>
+                    Discord server
+                  </a>
                   .
                 </p>
               </div>

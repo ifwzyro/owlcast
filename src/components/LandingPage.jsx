@@ -22,23 +22,12 @@ import {
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
 import { ArcaneAccessCard } from './ArcaneAccessCard.jsx';
-import { TicketModal } from './TicketModal.jsx';
 
 export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
   const [previewSent, setPreviewSent] = useState(142);
-  const [showTicket, setShowTicket] = useState(false);
-  const [ticketSubject, setTicketSubject] = useState('');
   const [dmStep, setDmStep] = useState(2); // 0 = incoming, 1 = typing, 2 = replied
   const [encPhase, setEncPhase] = useState(2); // 0 = plaintext, 1 = scrambling, 2 = sealed AES-256-GCM
-
-  function openAskAccess(subject = '') {
-    if (!isAuthenticated) {
-      onNavigate('login');
-      return;
-    }
-    setTicketSubject(subject);
-    setShowTicket(true);
-  }
+  const DISCORD_INVITE_URL = 'https://discord.gg/pPADBjhCas';
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -79,7 +68,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             }}
           >
             <WandIcon size={13} color="var(--accent-blue)" />
-            Invite-Only Discord Automation
+            7-Day Free Trial · No Credit Card Required
           </div>
 
           <h1 className="landing-hero-title">
@@ -115,21 +104,11 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               type="button"
               className="btn btn-primary"
               style={{ padding: '12px 26px', fontSize: 14.5, minHeight: 46 }}
-              onClick={() => openAskAccess('')}
+              onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             >
-              {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
+              {isAuthenticated ? 'Open Dashboard' : 'Start 7-Day Free Trial'}
               <ArrowRight size={16} />
             </button>
-            {isAuthenticated && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ padding: '12px 22px', fontSize: 14.5, minHeight: 46 }}
-                onClick={() => onNavigate('dashboard')}
-              >
-                Open Dashboard
-              </button>
-            )}
             <button
               type="button"
               className="btn btn-secondary"
@@ -480,7 +459,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           <div>
             <ArcaneAccessCard
               isAuthenticated={isAuthenticated}
-              onAskAccess={() => setShowTicket(true)}
+              onAskAccess={() => window.open(DISCORD_INVITE_URL, '_blank', 'noopener,noreferrer')}
               onAction={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             />
           </div>
@@ -637,15 +616,16 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   Custom Message
                 </span>
               </div>
-              <button
-                type="button"
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="btn btn-primary"
-                style={{ padding: '11px 20px', fontSize: 14 }}
-                onClick={() => openAskAccess('Buying Premium ($4.99 / 2 weeks)')}
+                style={{ padding: '11px 20px', fontSize: 14, textDecoration: 'none' }}
               >
-                Get Premium — $4.99 / 2w
+                Buy in Discord — $4.99 / 2w
                 <ArrowRight size={14} />
-              </button>
+              </a>
             </div>
 
             <div
@@ -720,30 +700,33 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           </div>
 
           <div className="pricing-grid">
-            {/* Standard Card */}
+            {/* Free Trial Card */}
             <div className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 24 }}>
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <h3 className="card-title" style={{ margin: 0, fontSize: 19 }}>Standard Access</h3>
-                  <span className="pill-tag" style={{ marginBottom: 0 }}>Invite-Only</span>
+                  <h3 className="card-title" style={{ margin: 0, fontSize: 19 }}>7-Day Free Trial</h3>
+                  <span className="pill-tag" style={{ marginBottom: 0 }}>No Card Required</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
                   <span style={{ fontSize: 32, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)' }}>
                     Free
                   </span>
                   <span style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
-                    with approved invite
+                    / 7 days · instant Discord login
                   </span>
                 </div>
                 <p className="card-subtitle" style={{ fontSize: 14, lineHeight: 1.6, marginBottom: 20 }}>
-                  Core tools for scheduled Discord channel campaigns and webhook logging.
+                  Try Owlcast immediately with no watermark, no credit card, and no admin approval.
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> Up to 2 Discord Accounts
+                    <Check size={15} color="var(--accent-blue)" /> 1 Discord Account
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> Scheduled &amp; Spintax Campaigns
+                    <Check size={15} color="var(--accent-blue)" /> Up to 5 Campaigns Max
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Check size={15} color="var(--accent-blue)" /> No Watermark &amp; No Credit Card Required
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--accent-blue)" /> Auto-Slowmode &amp; REST Proxy Isolation
@@ -751,18 +734,15 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--accent-blue)" /> Real-Time DM &amp; Ping Webhook Logging
                   </span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> Discord Native Preview + /token Guide
-                  </span>
                 </div>
               </div>
               <button
                 type="button"
                 className="btn btn-secondary"
                 style={{ width: '100%', minHeight: 44, fontSize: 14, marginTop: 'auto' }}
-                onClick={() => openAskAccess('Request Standard Access')}
+                onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
               >
-                Ask Standard Access
+                {isAuthenticated ? 'Open Dashboard' : 'Start 7-Day Free Trial'}
                 <ArrowRight size={14} />
               </button>
             </div>
@@ -814,7 +794,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     <Check size={15} color="var(--accent-amber)" /> Up to 10 Discord Accounts
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-amber)" /> Everything in Standard Access
+                    <Check size={15} color="var(--accent-amber)" /> Unlimited Campaigns
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--accent-amber)" /> 1-on-1 DM Auto-Responder (Skips Group DMs)
@@ -823,19 +803,20 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     <Check size={15} color="var(--accent-amber)" /> Unlimited Daily Messages &amp; Premium Badge
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-amber)" /> Priority Ticket Support
+                    <Check size={15} color="var(--accent-amber)" /> Priority Discord Support
                   </span>
                 </div>
               </div>
-              <button
-                type="button"
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="btn btn-primary"
-                style={{ width: '100%', minHeight: 44, fontSize: 14, marginTop: 'auto' }}
-                onClick={() => openAskAccess('Buying Premium ($4.99 / 2 weeks)')}
+                style={{ width: '100%', minHeight: 44, fontSize: 14, marginTop: 'auto', textDecoration: 'none' }}
               >
-                Buy Premium — $4.99 / 2w
+                Buy in Discord — $4.99 / 2w
                 <ArrowRight size={14} />
-              </button>
+              </a>
             </div>
           </div>
         </section>
@@ -880,7 +861,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               </h3>
               <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
                 Review setup guides in Docs, answers in FAQ, and release notes in Changelog, or open
-                a support ticket directly for access and billing help.
+                a ticket in our Discord server for subscription and technical help.
               </p>
             </div>
           </div>
@@ -914,16 +895,16 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               lineHeight: 1.6,
             }}
           >
-            Sign in with Discord to request workspace access or open your campaign dashboard.
+            Sign in with Discord to start your 7-day free trial—no watermark, no credit card, and no approval wait.
           </p>
           <div className="final-cta-group">
             <button
               type="button"
               className="btn btn-primary"
               style={{ padding: '12px 26px', fontSize: 14.5, minHeight: 46 }}
-              onClick={() => openAskAccess('')}
+              onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             >
-              {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
+              {isAuthenticated ? 'Open Dashboard' : 'Start 7-Day Free Trial'}
               <ArrowRight size={16} />
             </button>
             <button
@@ -946,9 +927,15 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           <button type="button" className="footer-link" onClick={() => onNavigate('faq')}>
             FAQ
           </button>
-          <button type="button" className="footer-link" onClick={() => onNavigate('tickets')}>
+          <a
+            href={DISCORD_INVITE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="footer-link"
+            style={{ textDecoration: 'none' }}
+          >
             Support
-          </button>
+          </a>
           <button type="button" className="footer-link" onClick={() => onNavigate('changelog')}>
             Changelog
           </button>
@@ -979,16 +966,6 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           © {new Date().getFullYear()} Owlcast. All rights reserved.
         </div>
       </footer>
-      {showTicket && (
-        <TicketModal
-          defaultEmail={user?.email || ''}
-          defaultSubject={ticketSubject}
-          onClose={() => {
-            setShowTicket(false);
-            setTicketSubject('');
-          }}
-        />
-      )}
     </div>
   );
 }

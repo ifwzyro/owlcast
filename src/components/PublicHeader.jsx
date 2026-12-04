@@ -1,10 +1,8 @@
 import React, { useState } from 'react';
 import { Menu, X } from 'lucide-react';
 import { OwlWizardLogo, WandIcon } from './WizardIcons.jsx';
-import { TicketModal } from './TicketModal.jsx';
 
 export function PublicHeader({ page, onNavigate, isAuthenticated, user = null }) {
-  const [showTicket, setShowTicket] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleMobileNav = (target) => {
@@ -53,13 +51,6 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
               </button>
               <button
                 type="button"
-                className={`nav-pill ${page === 'tickets' ? 'active' : ''}`}
-                onClick={() => onNavigate('tickets')}
-              >
-                Tickets
-              </button>
-              <button
-                type="button"
                 className={`nav-pill ${page === 'changelog' ? 'active' : ''}`}
                 onClick={() => onNavigate('changelog')}
               >
@@ -81,16 +72,10 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
             <button
               type="button"
               className="btn btn-primary btn-sm hide-mobile"
-              onClick={() => {
-                if (isAuthenticated) {
-                  setShowTicket(true);
-                } else {
-                  onNavigate('login');
-                }
-              }}
+              onClick={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
             >
               <WandIcon size={14} />
-              {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
+              {isAuthenticated ? 'Dashboard' : 'Login with Discord'}
             </button>
             {isAuthenticated && user && (
               <button
@@ -151,13 +136,6 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
               </button>
               <button
                 type="button"
-                className={`nav-pill ${page === 'tickets' ? 'active' : ''}`}
-                onClick={() => handleMobileNav('tickets')}
-              >
-                Tickets
-              </button>
-              <button
-                type="button"
                 className={`nav-pill ${page === 'changelog' ? 'active' : ''}`}
                 onClick={() => handleMobileNav('changelog')}
               >
@@ -179,38 +157,15 @@ export function PublicHeader({ page, onNavigate, isAuthenticated, user = null })
                 type="button"
                 className="btn btn-primary"
                 style={{ width: '100%', minHeight: 44, fontSize: 14 }}
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  if (isAuthenticated) {
-                    setShowTicket(true);
-                  } else {
-                    onNavigate('login');
-                  }
-                }}
+                onClick={() => handleMobileNav(isAuthenticated ? 'dashboard' : 'login')}
               >
                 <WandIcon size={14} />
-                {isAuthenticated ? 'Ask Access' : 'Login with Discord'}
+                {isAuthenticated ? 'Open Dashboard' : 'Login with Discord'}
               </button>
-              {isAuthenticated && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ width: '100%', minHeight: 44, fontSize: 14 }}
-                  onClick={() => handleMobileNav('dashboard')}
-                >
-                  Open Dashboard
-                </button>
-              )}
             </div>
           </div>
         )}
       </header>
-      {showTicket && (
-        <TicketModal
-          defaultEmail={user?.email || ''}
-          onClose={() => setShowTicket(false)}
-        />
-      )}
     </>
   );
 }

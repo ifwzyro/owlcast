@@ -79,7 +79,7 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
           style={{ flex: 1, minHeight: 42, fontSize: 13.5 }}
           onClick={onAskAccess}
         >
-          Ask Access
+          Buy in Discord
           <ArrowRight size={15} />
         </button>
         <button
@@ -88,7 +88,7 @@ export function ArcaneAccessCard({ onAction, onAskAccess, isAuthenticated }) {
           style={{ minHeight: 42, padding: '0 16px', fontSize: 13.5 }}
           onClick={onAction}
         >
-          {isAuthenticated ? 'Dashboard' : 'Login'}
+          {isAuthenticated ? 'Dashboard' : 'Free Trial'}
         </button>
       </div>
     </div>

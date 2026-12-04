@@ -93,10 +93,43 @@ export function LoginView({ onSuccess, onNavigate }) {
           Sign In with Discord
         </h1>
         <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', margin: '0 0 20px', lineHeight: 1.5 }}>
-          Connect your Discord profile first.
+          Start your 7-day free trial instantly—no credit card or approval required.
         </p>
 
-        {error && <div className="error-banner">{error}</div>}
+        {(error === 'trial_expired' || error === 'trial_revoked' || /free trial has ended/i.test(error)) ? (
+          <div
+            style={{
+              padding: '16px',
+              borderRadius: 12,
+              background: 'var(--surface-secondary)',
+              border: '1px solid var(--border)',
+              marginBottom: 16,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--warning)' }}>
+              7-Day Free Trial Ended
+            </div>
+            <div style={{ fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              If you liked Owlcast and enjoyed its free trial, buy a subscription by creating a ticket in our Discord server.
+            </div>
+            <a
+              href="https://discord.gg/pPADBjhCas"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary"
+              style={{ width: '100%', textDecoration: 'none', minHeight: 42 }}
+            >
+              <DiscordLogo size={16} />
+              Buy Subscription in Discord
+              <ArrowRight size={14} />
+            </a>
+          </div>
+        ) : (
+          error && <div className="error-banner">{error}</div>
+        )}
 
         <a
           href="/api/auth/discord"

@@ -37,7 +37,6 @@ import { LANGUAGES, t } from '../i18n.js';
 import { OwlWizardLogo, WandIcon } from './WizardIcons.jsx';
 import { AddAccountModal } from './AddAccountModal.jsx';
 import { CreateCampaignModal } from './CreateCampaignModal.jsx';
-import { TicketModal } from './TicketModal.jsx';
 import { OnboardingTour } from './OnboardingTour.jsx';
 import { CircuitLoader } from './CircuitLoader.jsx';
 import { ConfirmModal } from './ConfirmModal.jsx';
@@ -125,9 +124,6 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [showAddAccount, setShowAddAccount] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState(null);
   const [showCreateCampaign, setShowCreateCampaign] = useState(false);
-  const [showSupportTicket, setShowSupportTicket] = useState(false);
-  const [ticketSubject, setTicketSubject] = useState('');
-  const [ticketCategory, setTicketCategory] = useState('support');
   const [showTutorial, setShowTutorial] = useState(
     () => safeStorageGet('owlcast_hide_tutorial') !== '1'
   );
@@ -416,8 +412,22 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     isAdmin ||
     String(user.plan || '').toUpperCase() === 'PREMIUM' ||
     String(user.plan || '').toUpperCase() === 'ADMIN';
-  const maxAccounts = isAdmin ? Infinity : isPremium ? 10 : 2;
+  const isTrial =
+    !isAdmin &&
+    !isPremium &&
+    (String(user.plan || '').toUpperCase() === 'TRIAL' ||
+      String(user.plan || '').toUpperCase() === 'FREE');
+  const maxAccounts = isAdmin ? Infinity : isPremium ? 10 : isTrial ? 1 : 2;
+  const maxCampaigns = isAdmin || isPremium || !isTrial ? Infinity : 5;
   const atAccountLimit = !isAdmin && accounts.length >= maxAccounts;
+  const atCampaignLimit = !isAdmin && campaigns.length >= maxCampaigns;
+  const DISCORD_INVITE_URL = 'https://discord.gg/pPADBjhCas';
+  const trialMsLeft =
+    isTrial && user.expiresAt
+      ? Math.max(0, new Date(user.expiresAt).getTime() - Date.now())
+      : 0;
+  const trialDaysLeft = Math.floor(trialMsLeft / 86_400_000);
+  const trialHoursLeft = Math.floor((trialMsLeft % 86_400_000) / 3_600_000);
   const hasLimit = dailyLimit > 0;
   const dailyPct = hasLimit ? Math.min(100, Math.round((dailySent / dailyLimit) * 100)) : 100;
   const step1Done = accounts.length > 0;
@@ -496,18 +506,16 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               </button>
             )}
             {!isPremium && (
-              <button
-                type="button"
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="btn btn-primary btn-sm"
-                onClick={() => {
-                  setTicketCategory('access');
-                  setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
-                  setShowSupportTicket(true);
-                }}
+                style={{ textDecoration: 'none' }}
               >
                 <Sparkles size={13} />
                 Premium ($4.99 / 2w)
-              </button>
+              </a>
             )}
             <span
               className="plan-badge"
@@ -657,6 +665,49 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           </div>
         ) : activeTab === 'dashboard' && (
           <>
+            {isTrial && (
+              <section
+                className="card anim-fade-up"
+                style={{
+                  padding: '16px 20px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 14,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="pill-tag" style={{ marginBottom: 0 }}>
+                      <Sparkles size={12} color="var(--primary)" />
+                      7-Day Free Trial
+                    </span>
+                    {user.expiresAt && (
+                      <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 600 }}>
+                        {trialDaysLeft > 0
+                          ? `${trialDaysLeft}d ${trialHoursLeft}h remaining`
+                          : `${trialHoursLeft}h remaining`}
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 6 }}>
+                    1 Discord account · 5 campaigns max · No watermark · No credit card required
+                  </div>
+                </div>
+                <a
+                  href={DISCORD_INVITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary btn-sm"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <Crown size={13} />
+                  Buy Subscription in Discord
+                </a>
+              </section>
+            )}
+
             {/* First-Time User Setup Checklist (hidden automatically once setup is complete) */}
             {!onboardingDismissed && (accounts.length === 0 || campaigns.length === 0) && (() => {
               const step1Done = accounts.length > 0;
@@ -808,9 +859,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   onClick={() => {
                     if (atAccountLimit) {
                       if (!isPremium) {
-                        setTicketCategory('access');
-                        setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
-                        setShowSupportTicket(true);
+                        showToast(
+                          isTrial
+                            ? '7-day Free Trial includes 1 Discord account. Buy a subscription in our Discord server.'
+                            : 'Standard plan includes 2 Discord accounts. Buy Premium in our Discord server.'
+                        );
                       } else {
                         showToast('Premium plan limit reached (10 accounts max)');
                       }
@@ -820,7 +873,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                   }}
                 >
                   <Plus size={14} />
-                  {atAccountLimit && !isPremium ? 'Upgrade (2/2)' : t(lang, 'addAccount')}
+                  {atAccountLimit && !isPremium ? `Limit Reached (${accounts.length}/${maxAccounts})` : t(lang, 'addAccount')}
                 </button>
               </div>
 
@@ -976,9 +1029,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                     type="button"
                     data-tour="create-campaign"
                     className="btn btn-primary btn-sm"
-                    onClick={() => setShowCreateCampaign(true)}
+                    onClick={() => {
+                      if (atCampaignLimit) {
+                        showToast('7-day Free Trial includes up to 5 campaigns max. Buy a subscription in our Discord server.');
+                        return;
+                      }
+                      setShowCreateCampaign(true);
+                    }}
                   >
-                    {t(lang, 'createCampaign')}
+                    {atCampaignLimit ? `Campaign Limit (${campaigns.length}/${maxCampaigns})` : t(lang, 'createCampaign')}
                   </button>
                 </div>
               </div>
@@ -1277,7 +1336,7 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                 <div className="progress-fill" style={{ width: `${dailyPct}%` }} />
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
-                Plan: {isPremium ? 'Premium' : (user.plan || 'Free')}
+                Plan: {isPremium ? 'Premium' : isTrial ? 'Free Trial (7 Days)' : (user.plan || 'Standard')}
               </div>
             </section>
 
@@ -1366,21 +1425,19 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                         }}
                       >
                         <span>
-                          DM Auto-Responder is a Premium feature (<strong>$4.99 / 2 weeks</strong>). Open a
-                          ticket to upgrade your account and unlock custom automatic DM replies.
+                          DM Auto-Responder is a Premium feature (<strong>$4.99 / 2 weeks</strong>). Create a
+                          ticket in our Discord server to buy a subscription and unlock automatic DM replies.
                         </span>
-                        <button
-                          type="button"
+                        <a
+                          href={DISCORD_INVITE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="btn btn-primary btn-sm"
-                          onClick={() => {
-                            setTicketCategory('access');
-                            setTicketSubject('Upgrade to Premium ($4.99 / 2 weeks)');
-                            setShowSupportTicket(true);
-                          }}
+                          style={{ textDecoration: 'none' }}
                         >
                           <Lock size={13} />
-                          Upgrade ($4.99 / 2w)
-                        </button>
+                          Buy in Discord ($4.99 / 2w)
+                        </a>
                       </div>
                     ) : accounts.length === 0 ? (
                       <div className="empty-box">
@@ -1603,21 +1660,15 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
               >
                 Changelog
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('tickets')}
+              <a
+                href={DISCORD_INVITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="footer-link"
-                style={{ whiteSpace: 'nowrap' }}
+                style={{ textDecoration: 'none' }}
               >
-                My Tickets
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowSupportTicket(true)}
-                className="footer-link"
-              >
-                Support
-              </button>
+                Discord Support
+              </a>
               <a
                 href="https://discord.gg/pPADBjhCas"
                 target="_blank"
@@ -1676,19 +1727,6 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
           onCreated={() => {
             loadAll();
             showToast(editingCampaign ? 'Campaign updated' : 'Campaign created & started');
-          }}
-        />
-      )}
-
-      {showSupportTicket && (
-        <TicketModal
-          defaultEmail={user.email}
-          defaultCategory={ticketCategory}
-          defaultSubject={ticketSubject}
-          onClose={() => {
-            setShowSupportTicket(false);
-            setTicketSubject('');
-            setTicketCategory('support');
           }}
         />
       )}
