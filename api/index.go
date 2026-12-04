@@ -3104,10 +3104,16 @@ func (s *Server) handleDiscordOAuthCallback(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) handleMe(w http.ResponseWriter, _ *http.Request, user *User) {
 	u := *user
-	if u.ReferralCode == "" {
+	if u.ReferralCode == "" || strings.EqualFold(u.Plan, "PENDING") {
 		_ = s.store.Update(func(db *Database) {
 			for i := range db.Users {
 				if db.Users[i].ID == u.ID {
+					if strings.EqualFold(db.Users[i].Plan, "PENDING") {
+						db.Users[i].Plan = "TRIAL"
+						if strings.TrimSpace(db.Users[i].ExpiresAt) == "" {
+							db.Users[i].ExpiresAt = time.Now().UTC().Add(7 * 24 * time.Hour).Format(time.RFC3339)
+						}
+					}
 					if db.Users[i].ReferralCode == "" {
 						db.Users[i].ReferralCode = "OWL-" + strings.ToUpper(NewID()[:6])
 						if ts, err := time.Parse(time.RFC3339, db.Users[i].CreatedAt); err == nil && time.Since(ts) > 48*time.Hour {
