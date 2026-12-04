@@ -42,7 +42,8 @@ async function request(path, options = {}) {
   if (token) headers.Authorization = `Bearer ${token}`;
 
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
+  const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 30000;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
   try {
     const res = await fetch(`${API_BASE}${path}`, {

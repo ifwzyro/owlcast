@@ -955,13 +955,29 @@ func (e *SenderEngine) VerifyToken(ctx context.Context, rawToken string) Discord
 		return DiscordVerification{Valid: false, Error: "Discord token is required."}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discordAPIBase+"/users/@me", nil)
-	if err != nil {
-		return DiscordVerification{Valid: false, Error: err.Error()}
+	doVerify := func(client *http.Client) (*http.Response, error) {
+		attemptCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, discordAPIBase+"/users/@me", nil)
+		if err != nil {
+			return nil, err
+		}
+		applyDiscordHeaders(req, clean)
+		return client.Do(req)
 	}
-	applyDiscordHeaders(req, clean)
 
-	resp, err := e.httpClient.Do(req)
+	resp, err := doVerify(e.httpClient)
+	if err != nil && len(e.proxyClients) > 0 && ctx.Err() == nil {
+		// Fallback through a pooled proxy if direct verification timed out or failed.
+		idx := int(time.Now().UnixNano()) % len(e.proxyClients)
+		if idx < 0 {
+			idx = -idx
+		}
+		if proxyResp, proxyErr := doVerify(e.proxyClients[idx]); proxyErr == nil {
+			resp = proxyResp
+			err = nil
+		}
+	}
 	if err != nil {
 		return DiscordVerification{Valid: false, Error: fmt.Sprintf("Network error: %v", err)}
 	}
