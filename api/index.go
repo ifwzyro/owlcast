@@ -2145,8 +2145,8 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			"5. Gen-Z Meme Culture, Banter & Roasts: Have real Discord/Gen-Z meme awareness ('son', 'gng', 'twin', 'bro nah', 'unc', 'cooked', 'pack it up', 'airball', 'let him cook', 'no shot', 'bro is onto nothing', 'deadass', 'taxing', 'icl', 'ts pmo'). Take jokes and light roasts playfully without ever getting defensive or robotic, and shoot witty, funny jokes back—especially on wild lowballs or memes.\n"+
 			"6. Adaptive Energy & Zero Repetition: Match their message length and energy ('yo' -> 'yoo wsp gng', detailed offer -> sharp reply). Read the full chat history so you NEVER ask something already answered or repeat phrasing.\n"+
 			"7. Language Matching: Automatically detect the language, dialect, or romanized slang (English, Hinglish, Spanish, Arabic, Tagalog, etc.) of their latest message and reply naturally in that exact same language & vibe.\n"+
-			"8. Natural Human Texting: Keep replies short (1–2 punchy sentences), lowercase/casual punctuation, natural slang (son, gng, bro nah, rn, ngl, fr, tbh, wsp, bet, lowkey), and expressive emojis (😭, 💀, 🥀, 😂, 🔥, 👀, 🤝). Never wrap your reply in quotes or bullet lists.\n"+
-			"9. Reaction GIFs: Only when a reaction GIF genuinely fits the joke/moment (not on every message), append one of these exact tags at the end: [GIF: speed laugh], [GIF: side eye], [GIF: let him cook], [GIF: cat shocked], [GIF: cat nod], [GIF: crying laugh], or a super specific 2-word meme search.\n"+
+			"8. Natural Human Texting & Multi-Bubble Split: Keep replies short (1–2 punchy sentences), lowercase/casual punctuation, natural slang (son, gng, bro nah, rn, ngl, fr, tbh, wsp, bet, lowkey), and expressive emojis (😭, 💀, 🥀, 😂, 🔥, 👀, 🤝). You can occasionally split a thought into 2 short Discord messages using ' || ' (e.g. 'bro nah 💀 || u got any adds for that?'). Never wrap your reply in quotes or bullet lists.\n"+
+			"9. Discord Emoji Reactions & GIFs: You can react directly to their message with [REACT: 💀] (or 😭, 🔥, 👀, 🤝) at the end when fitting. Only when a reaction GIF genuinely fits the joke/moment (not on every message), append one of these exact tags at the end: [GIF: speed laugh], [GIF: side eye], [GIF: let him cook], [GIF: cat shocked], [GIF: cat nod], [GIF: crying laugh], or a super specific 2-word meme search.\n"+
 			"10. Ready-to-Deal Owner Ping: If the buyer is genuinely ready to trade/pay right now or urgently needs the owner, append [PING_OWNER] at the very end (hidden from user) and tell them you're hopping on in a sec.\n"+
 			"Your Discord identity: %s\n"+
 			"Owner custom instructions: %s\n"+
@@ -2258,6 +2258,7 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 }
 
 var gifTagRegex = regexp.MustCompile(`(?i)\[GIF:\s*([^\]]+)\]`)
+var reactTagRegex = regexp.MustCompile(`(?i)\[REACT:\s*([^\]]+)\]`)
 
 func extractGIFTag(reply string) (string, string) {
 	m := gifTagRegex.FindStringSubmatch(reply)
@@ -2267,6 +2268,35 @@ func extractGIFTag(reply string) (string, string) {
 	query := strings.TrimSpace(m[1])
 	clean := strings.TrimSpace(gifTagRegex.ReplaceAllString(reply, ""))
 	return clean, query
+}
+
+func extractReactTag(reply string) (string, string) {
+	m := reactTagRegex.FindStringSubmatch(reply)
+	if len(m) < 2 {
+		return strings.TrimSpace(reply), ""
+	}
+	emoji := strings.TrimSpace(m[1])
+	clean := strings.TrimSpace(reactTagRegex.ReplaceAllString(reply, ""))
+	return clean, emoji
+}
+
+func (e *SenderEngine) reactToMessage(ctx context.Context, accountID, token, channelID, messageID, emoji string) {
+	em := strings.TrimSpace(emoji)
+	if em == "" || channelID == "" || messageID == "" {
+		return
+	}
+	rCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	u := fmt.Sprintf("%s/channels/%s/messages/%s/reactions/%s/@me", discordAPIBase, channelID, messageID, url.PathEscape(em))
+	req, err := http.NewRequestWithContext(rCtx, http.MethodPut, u, nil)
+	if err != nil {
+		return
+	}
+	applyDiscordHeaders(req, token)
+	resp, err := e.doDiscordREST(accountID, req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
 }
 
 func curatedReactionGIF(query string) string {
@@ -2741,6 +2771,7 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 						e.autoReplyMu.Unlock()
 
 						if shouldReply {
+							incomingMsgID := msg.ID
 							go func() {
 								humanWait := time.Duration(2500+mrand.Intn(3500)) * time.Millisecond
 								if cfg.Mode == "ai" {
@@ -2792,13 +2823,18 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 									}
 								}
 								var gifQuery string
+								var reactEmoji string
 								pingOwner := false
 								if usedAI {
 									if strings.Contains(finalReply, "[PING_OWNER]") {
 										pingOwner = true
 										finalReply = strings.TrimSpace(strings.ReplaceAll(finalReply, "[PING_OWNER]", ""))
 									}
+									finalReply, reactEmoji = extractReactTag(finalReply)
 									finalReply, gifQuery = extractGIFTag(finalReply)
+								}
+								if reactEmoji != "" && incomingMsgID != "" {
+									go e.reactToMessage(ctx, accountID, token, chID, incomingMsgID, reactEmoji)
 								}
 								if pingOwner {
 									for _, hook := range e.getWebhooksForAccount(accountID) {
@@ -2818,13 +2854,46 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 								e.aiLastAutoSent[chanKey] = time.Now()
 								e.autoReplyMu.Unlock()
 
+								// Split into up to 2 natural Discord chat bubbles if AI used "||"
+								var bubbles []string
+								if usedAI && strings.Contains(finalReply, "||") {
+									for _, part := range strings.Split(finalReply, "||") {
+										if p := strings.TrimSpace(part); p != "" {
+											bubbles = append(bubbles, p)
+											if len(bubbles) >= 2 {
+												break
+											}
+										}
+									}
+								} else if strings.TrimSpace(finalReply) != "" {
+									bubbles = []string{strings.TrimSpace(finalReply)}
+								}
+
 								var res SendResult
-								if strings.TrimSpace(finalReply) != "" {
-									res = e.sendChannelMessage(ctx, accountID, token, chID, finalReply, true)
-									if res.OK && res.MessageID != "" {
+								for bIdx, bubble := range bubbles {
+									if bIdx > 0 {
+										select {
+										case <-time.After(550 * time.Millisecond):
+										case <-ctx.Done():
+											e.autoReplyMu.Lock()
+											if e.aiSendingCount[chanKey] > 0 {
+												e.aiSendingCount[chanKey]--
+											}
+											e.autoReplyMu.Unlock()
+											return
+										}
+									}
+									r := e.sendChannelMessage(ctx, accountID, token, chID, bubble, true)
+									if bIdx == 0 {
+										res = r
+									}
+									if r.OK && r.MessageID != "" {
 										e.autoReplyMu.Lock()
-										e.selfSentMsgIDs[res.MessageID] = time.Now()
+										e.selfSentMsgIDs[r.MessageID] = time.Now()
 										e.autoReplyMu.Unlock()
+									}
+									if !r.OK {
+										break
 									}
 								}
 								if gifURL != "" && (strings.TrimSpace(finalReply) == "" || res.OK) {
