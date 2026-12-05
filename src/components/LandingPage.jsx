@@ -5,9 +5,6 @@ import {
   Send,
   Clock,
   ShieldCheck,
-  Sparkles,
-  Hash,
-  Play,
   Mail,
   BellRing,
   Ban,
@@ -18,32 +15,41 @@ import {
   Check,
   KeyRound,
   Sliders,
+  ChevronDown,
+  Zap,
 } from 'lucide-react';
 import { PublicHeader } from './PublicHeader.jsx';
 import { WandIcon } from './WizardIcons.jsx';
-import { ArcaneAccessCard } from './ArcaneAccessCard.jsx';
+
+const LANDING_FAQS = [
+  {
+    q: 'How does the 7-day free trial work?',
+    a: 'Sign in with Discord and your 7-day free trial starts immediately—no credit card, no watermark, and no admin approval required. You get 1 Discord account and up to 5 campaigns.',
+  },
+  {
+    q: 'How are my Discord tokens stored?',
+    a: 'Every submitted token is encrypted with authenticated AES-256-GCM using a unique 96-bit random nonce before touching storage. Plaintext tokens are never written to disk or database.',
+  },
+  {
+    q: 'What happens if a channel has slowmode enabled?',
+    a: 'Owlcast automatically detects Discord channel slowmode headers and cooldown responses, pacing each channel independently so your campaigns stay smooth without hitting rate-limit errors.',
+  },
+  {
+    q: 'Can I upgrade or buy Premium after my trial?',
+    a: 'Yes! You can upgrade to Premium ($4.99 / 2 weeks) anytime by opening a ticket in our Discord server to unlock up to 10 Discord accounts, unlimited campaigns, and the 1-on-1 DM Auto-Responder.',
+  },
+];
 
 export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
-  const [previewSent, setPreviewSent] = useState(142);
-  const [dmStep, setDmStep] = useState(2); // 0 = incoming, 1 = typing, 2 = replied
   const [encPhase, setEncPhase] = useState(2); // 0 = plaintext, 1 = scrambling, 2 = sealed AES-256-GCM
+  const [openFaq, setOpenFaq] = useState(0);
   const DISCORD_INVITE_URL = 'https://discord.gg/pPADBjhCas';
 
   useEffect(() => {
-    const id = setInterval(() => {
-      setPreviewSent((n) => n + 1);
-    }, 3500);
-    const dmTimer = setInterval(() => {
-      setDmStep((s) => (s + 1) % 3);
-    }, 2600);
     const encTimer = setInterval(() => {
       setEncPhase((p) => (p + 1) % 3);
     }, 2400);
-    return () => {
-      clearInterval(id);
-      clearInterval(dmTimer);
-      clearInterval(encTimer);
-    };
+    return () => clearInterval(encTimer);
   }, []);
 
   return (
@@ -51,7 +57,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
       <PublicHeader page="landing" onNavigate={onNavigate} isAuthenticated={isAuthenticated} user={user} />
 
       <main className="landing-main">
-        {/* Atmospheric Hero */}
+        {/* Hero Section with Real Dashboard Screenshot */}
         <section className="landing-hero anim-fade-up">
           <div className="landing-glow" />
 
@@ -63,17 +69,17 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               marginBottom: 4,
               padding: '5px 12px',
               fontSize: 12.5,
-              borderColor: 'var(--border)',
-              background: 'var(--surface)',
+              borderColor: 'var(--border-primary)',
+              background: 'var(--bg-card)',
             }}
           >
-            <WandIcon size={13} color="var(--accent-blue)" />
+            <WandIcon size={13} color="var(--accent)" />
             7-Day Free Trial · No Credit Card Required
           </div>
 
           <h1 className="landing-hero-title">
-            Discord Channel Campaigns,{' '}
-            <span style={{ color: 'var(--accent-blue)' }}>Automated 24/7</span>
+            Send Discord Messages{' '}
+            <span style={{ color: 'var(--accent)' }}>Around the Clock</span>
           </h1>
 
           <p
@@ -81,14 +87,14 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               margin: '2px auto 0',
               fontSize: 15.5,
               color: 'var(--text-secondary)',
-              maxWidth: 560,
+              maxWidth: 580,
               lineHeight: 1.65,
               position: 'relative',
               zIndex: 1,
             }}
           >
-            Connect your Discord account, paste your channel IDs, and set a delay. Owlcast sends
-            scheduled messages with natural typing pauses and live progress tracking.
+            Built for Discord buyers, sellers, and traders. Schedule 24/7 channel campaigns with
+            rotating message variations, automatic slowmode pacing, and instant DM auto-replies.
           </p>
 
           <div
@@ -120,146 +126,268 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             </button>
           </div>
 
-          {/* Interactive Dashboard Preview */}
-          <div className="preview-window anim-fade-up anim-delay-1">
-            <div className="preview-topbar">
+          {/* Real Dashboard Screenshot Showcase */}
+          <div className="preview-window anim-fade-up anim-delay-1" style={{ borderColor: 'var(--border-primary)', background: 'var(--bg-card)' }}>
+            <div className="preview-topbar" style={{ borderBottomColor: 'var(--border-primary)', background: 'var(--bg-secondary)' }}>
               <div className="preview-dots">
-                <span style={{ background: '#ef4444' }} />
-                <span style={{ background: '#f59e0b' }} />
-                <span style={{ background: '#22c55e' }} />
+                <span style={{ background: '#F4434F' }} />
+                <span style={{ background: '#E6A500' }} />
+                <span style={{ background: '#00C853' }} />
               </div>
               <span className="preview-url-pill mono">owlcast.bond/dashboard</span>
               <span className="status-dot status-active" style={{ fontSize: 12 }}>
-                <span className="live-dot" /> Live Preview
+                <span className="live-dot" /> Live Dashboard
               </span>
             </div>
 
-            <div className="preview-body">
-              {/* Top Stats Strip */}
+            <div style={{ padding: 14, background: 'var(--bg-primary)' }}>
+              <img
+                src="/img/dash.png"
+                alt="Owlcast Dashboard showing connected Discord account and running Trade Ad campaign"
+                style={{
+                  width: '100%',
+                  height: 'auto',
+                  display: 'block',
+                  borderRadius: 10,
+                  border: '1px solid var(--border-primary)',
+                }}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Built for Discord Buyers, Sellers, and Traders */}
+        <section className="anim-fade-up" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+          <div style={{ textAlign: 'center', marginBottom: 8 }}>
+            <div className="pill-tag" style={{ marginBottom: 12 }}>
+              <Zap size={12} color="var(--accent)" />
+              Real Results in Trading Servers
+            </div>
+            <h2 className="landing-section-title">
+              Built for Discord Buyers, Sellers, and Traders
+            </h2>
+            <p style={{ margin: '8px auto 0', fontSize: 14.5, color: 'var(--text-secondary)', maxWidth: 560, lineHeight: 1.6 }}>
+              Keep your trade offers visible 24/7 and reply to interested buyers instantly—even while you sleep.
+            </p>
+          </div>
+
+          {/* Showcase 1: Trade Channel Spamming (/img/trades.png) */}
+          <div className="card" style={{ padding: '26px 28px', borderColor: 'var(--border-primary)', background: 'var(--bg-card)' }}>
+            <div className="split-showcase-grid">
+              <div>
+                <div className="pill-tag" style={{ marginBottom: 12 }}>
+                  <Send size={12} color="var(--accent)" />
+                  Automated Trade Campaigns
+                </div>
+                <h3 className="card-title" style={{ fontSize: 'clamp(22px, 2.8vw, 28px)', letterSpacing: '-0.02em', lineHeight: 1.22, marginBottom: 12 }}>
+                  Stay at the Top of Every Trading Channel
+                </h3>
+                <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
+                  Post your trade offers, stock lists, and custom server emojis automatically on your
+                  exact schedule. Owlcast rotates variations and adapts to slowmode automatically.
+                </p>
+                <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14, color: 'var(--text-secondary)' }}>
+                  <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Check size={15} color="var(--accent)" />
+                    <span>Supports custom Discord server emojis &amp; multi-line trade layouts</span>
+                  </li>
+                  <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Check size={15} color="var(--accent)" />
+                    <span>Rotate up to 10 Spintax or sequential message variations</span>
+                  </li>
+                  <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Check size={15} color="var(--accent)" />
+                    <span>Isolated REST proxy pool &amp; natural typing simulation</span>
+                  </li>
+                </ul>
+              </div>
+
               <div
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 14,
-                  padding: '18px 20px',
+                  background: 'var(--bg-primary)',
+                  border: '1px solid var(--border-primary)',
                   borderRadius: 12,
-                  background: 'var(--surface-secondary)',
-                  border: '1px solid var(--border)',
+                  padding: 16,
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
                 }}
               >
-                <div>
-                  <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                    Live Campaign Telemetry
-                  </div>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
-                    Natural typing pause &amp; automatic cooldowns active
-                  </div>
+                <img
+                  src="/img/trades.png"
+                  alt="Automated Discord trading channel post sent by Owlcast"
+                  style={{
+                    maxWidth: 270,
+                    width: '100%',
+                    height: 'auto',
+                    display: 'block',
+                    borderRadius: 10,
+                    border: '1px solid var(--border-primary)',
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Showcase 2: Auto DM Reply (/img/promotional.png) */}
+          <div className="card" style={{ padding: '26px 28px', borderColor: 'var(--border-primary)', background: 'var(--bg-card)' }}>
+            <div className="split-showcase-grid">
+              <div>
+                <div
+                  className="pill-tag"
+                  style={{
+                    marginBottom: 12,
+                    color: 'var(--warning)',
+                    borderColor: 'rgba(230, 165, 0, 0.3)',
+                    background: 'rgba(230, 165, 0, 0.08)',
+                  }}
+                >
+                  <Crown size={12} />
+                  DM Auto-Responder · Premium
                 </div>
+                <h3 className="card-title" style={{ fontSize: 'clamp(22px, 2.8vw, 28px)', letterSpacing: '-0.02em', lineHeight: 1.22, marginBottom: 12 }}>
+                  Auto-Reply &amp; Promote When Buyers Message You
+                </h3>
+                <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
+                  Whenever someone DMs your connected account from a trade post, Owlcast waits a
+                  natural delay, shows typing, and sends your custom invite, shop link, or reply.
+                </p>
+                <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14, color: 'var(--text-secondary)', marginBottom: 20 }}>
+                  <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Check size={15} color="var(--success)" />
+                    <span>Replies to 1-on-1 Direct Messages (automatically skips group DMs)</span>
+                  </li>
+                  <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Check size={15} color="var(--success)" />
+                    <span>Per-user cooldown timer prevents duplicate replies or loops</span>
+                  </li>
+                  <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <Check size={15} color="var(--success)" />
+                    <span>Great for sending Discord server invites, giveaways &amp; shop links</span>
+                  </li>
+                </ul>
+                <a
+                  href={DISCORD_INVITE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-primary"
+                  style={{ padding: '11px 20px', fontSize: 14, textDecoration: 'none' }}
+                >
+                  Unlock in Discord — $4.99 / 2w
+                  <ArrowRight size={14} />
+                </a>
+              </div>
+
+              <div
+                style={{
+                  background: 'var(--bg-primary)',
+                  border: '1px solid var(--border-primary)',
+                  borderRadius: 12,
+                  padding: 16,
+                  display: 'flex',
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                }}
+              >
+                <img
+                  src="/img/promotional.png"
+                  alt="Owlcast DM Auto-Responder replying automatically with a Discord server invite"
+                  style={{
+                    maxWidth: 340,
+                    width: '100%',
+                    height: 'auto',
+                    display: 'block',
+                    borderRadius: 10,
+                    border: '1px solid var(--border-primary)',
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Showcase 3: AES-256-GCM Token Security */}
+          <div className="card" style={{ padding: '26px 28px', borderColor: 'rgba(0, 200, 83, 0.28)', background: 'var(--bg-card)' }}>
+            <div className="split-showcase-grid">
+              <div>
+                <div
+                  className="pill-tag"
+                  style={{
+                    marginBottom: 12,
+                    color: 'var(--success)',
+                    borderColor: 'rgba(0, 200, 83, 0.32)',
+                    background: 'rgba(0, 200, 83, 0.1)',
+                  }}
+                >
+                  <Lock size={12} />
+                  AES-256-GCM Vault Encryption
+                </div>
+                <h3 className="card-title" style={{ fontSize: 'clamp(22px, 2.8vw, 28px)', letterSpacing: '-0.02em', lineHeight: 1.22, marginBottom: 12 }}>
+                  Your Discord Token Never Sits in Plaintext
+                </h3>
+                <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
+                  Every token is encrypted with authenticated <strong>AES-256-GCM</strong> and a unique
+                  96-bit random nonce before touching storage. Even database snapshots contain only
+                  sealed ciphertext.
+                </p>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <div className="stat-chip" style={{ fontSize: 13, padding: '6px 12px' }}>
-                    <Send size={13} color="var(--accent-blue)" />
-                    <span>Total Sent:</span>
-                    <span className="stat-value" style={{ fontWeight: 700 }}>{previewSent}</span>
-                  </div>
-                  <div className="stat-chip" style={{ fontSize: 13, padding: '6px 12px' }}>
-                    <Play size={13} color="var(--accent-green)" />
-                    <span>Active:</span>
-                    <span className="stat-value" style={{ fontWeight: 700 }}>2</span>
-                  </div>
+                  <span className="stat-chip">
+                    <ShieldCheck size={13} color="var(--success)" /> Zero Plaintext Storage
+                  </span>
+                  <span className="stat-chip">
+                    <Lock size={13} color="var(--accent)" /> 96-Bit Random IV
+                  </span>
                 </div>
               </div>
 
-              {/* Sample Campaign Row */}
-              <div className="preview-grid">
-                <div
-                  className="campaign-item"
-                  style={{
-                    margin: 0,
-                    background: '#1B1B1B',
-                    borderColor: '#262626',
-                    padding: '18px 20px',
-                    borderRadius: 12,
-                  }}
-                >
-                  <div className="campaign-top" style={{ marginBottom: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 15.5, color: 'var(--text-primary)' }}>Promo Channel Loop</strong>
-                      <span className="status-dot status-active" style={{ fontSize: 12 }}>
-                        <span className="live-dot" /> Running
-                      </span>
-                    </div>
-                  </div>
-                  <div className="campaign-stats" style={{ gap: 8, marginBottom: 12 }}>
-                    <span className="stat-chip" style={{ fontSize: 12.5 }}>
-                      <Send size={12} color="var(--accent-blue)" /> Sent: <strong className="stat-value">{previewSent}</strong>
-                    </span>
-                    <span className="stat-chip" style={{ fontSize: 12.5 }}>
-                      <Clock size={12} /> Every 3 min
-                    </span>
-                    <span className="stat-chip mono" style={{ fontSize: 12.5 }}>
-                      <Hash size={12} /> 1294810293
-                    </span>
-                    <span className="stat-chip mono" style={{ fontSize: 12.5 }}>
-                      <Hash size={12} /> 1199266379
-                    </span>
-                  </div>
-                  <div className="mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                    Spintax: &quot;&#123;Hey|Hi|Yo&#125; check my bio for stock&quot;
-                  </div>
+              <div
+                style={{
+                  background: 'var(--bg-primary)',
+                  border: '1px solid var(--border-primary)',
+                  borderRadius: 12,
+                  padding: '20px 22px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 14,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                  <span className="mono" style={{ color: 'var(--text-secondary)' }}>
+                    {encPhase === 0
+                      ? '1. Input Token'
+                      : encPhase === 1
+                        ? '2. Generating 96-bit Nonce + AES-256-GCM…'
+                        : '3. Sealed in Vault'}
+                  </span>
+                  <span
+                    className={`status-dot ${encPhase === 2 ? 'status-active' : 'status-paused'}`}
+                    style={{ fontSize: 11.5 }}
+                  >
+                    {encPhase === 2 ? 'ENCRYPTED' : 'SEALING'}
+                  </span>
                 </div>
 
                 <div
-                  className="campaign-item hide-mobile"
+                  className="mono"
                   style={{
-                    margin: 0,
-                    background: '#1B1B1B',
-                    borderColor: '#262626',
-                    padding: '18px 20px',
-                    borderRadius: 12,
+                    padding: '14px 16px',
+                    borderRadius: 10,
+                    background: 'var(--bg-secondary)',
+                    border:
+                      encPhase === 2
+                        ? '1px solid rgba(0, 200, 83, 0.45)'
+                        : '1px solid var(--accent)',
+                    fontSize: 12.5,
+                    color: encPhase === 2 ? 'var(--success)' : encPhase === 1 ? 'var(--warning)' : 'var(--text-primary)',
+                    wordBreak: 'break-all',
+                    transition: 'all 0.3s ease',
+                    minHeight: 48,
                   }}
                 >
-                  <div className="campaign-top" style={{ marginBottom: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: 15.5, color: 'var(--text-primary)' }}>Easy 3-Step Setup</strong>
-                      <span className="pill-tag" style={{ marginBottom: 0, fontSize: 11.5 }}>
-                        <Sparkles size={11} color="var(--accent-blue)" /> 1 Min
-                      </span>
-                    </div>
-                  </div>
-                  <ul
-                    style={{
-                      margin: 0,
-                      padding: 0,
-                      listStyle: 'none',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 10,
-                      fontSize: 13.5,
-                      color: 'var(--text-secondary)',
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    {[
-                      'Add your Discord account',
-                      'Write your message & Spintax variations',
-                      'Paste channel IDs and click Create Campaign',
-                    ].map((pt, idx) => (
-                      <li key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span
-                          style={{
-                            width: 6,
-                            height: 6,
-                            borderRadius: '50%',
-                            background: 'var(--accent-blue)',
-                            flexShrink: 0,
-                          }}
-                        />
-                        <span>{pt}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  {encPhase === 0
+                    ? '"Trading items — DM @main for prices"'
+                    : encPhase === 1
+                      ? 'iv:9f82a1d4 · key:sha256(vault) -> XOR + GHASH...'
+                      : 'aes256gcm:v1:9f82a1d4e70b:4c91f8a27d3e9b01c88a71f4b2c9e03d'}
                 </div>
               </div>
             </div>
@@ -268,9 +396,9 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
         {/* 3-Step Quick Flow: Connect -> Configure -> Launch */}
         <section className="anim-fade-up">
-          <div style={{ textAlign: 'center', marginBottom: 32 }}>
+          <div style={{ textAlign: 'center', marginBottom: 28 }}>
             <div className="pill-tag" style={{ marginBottom: 12 }}>
-              <WandIcon size={12} color="var(--accent-blue)" />
+              <WandIcon size={12} color="var(--accent)" />
               Connect -&gt; Configure -&gt; Launch
             </div>
             <h2 className="landing-section-title">
@@ -282,15 +410,15 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <div className="card step-card">
               <div>
                 <span className="pill-tag" style={{ marginBottom: 0 }}>
-                  <KeyRound size={12} color="var(--accent-blue)" />
+                  <KeyRound size={12} color="var(--accent)" />
                   Step 01
                 </span>
               </div>
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, letterSpacing: '-0.015em', color: 'var(--text-primary)' }}>
-                Connect Token
+                Connect Account
               </h3>
               <p style={{ margin: 0, fontSize: 14, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                Paste your Discord token or follow our animated <span className="mono">/token</span> guide.
+                Paste your Discord token or follow our <span className="mono">/token</span> guide.
                 Sealed immediately with AES-256-GCM encryption.
               </p>
             </div>
@@ -298,7 +426,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <div className="card step-card">
               <div>
                 <span className="pill-tag" style={{ marginBottom: 0 }}>
-                  <Sliders size={12} color="var(--accent-blue)" />
+                  <Sliders size={12} color="var(--accent)" />
                   Step 02
                 </span>
               </div>
@@ -314,7 +442,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <div className="card step-card">
               <div>
                 <span className="pill-tag" style={{ marginBottom: 0 }}>
-                  <Send size={12} color="var(--accent-blue)" />
+                  <Send size={12} color="var(--accent)" />
                   Step 03
                 </span>
               </div>
@@ -329,146 +457,10 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           </div>
         </section>
 
-        {/* Animated AES-256-GCM Token Security Showcase */}
-        <section className="card anim-fade-up" style={{ borderColor: 'rgba(54, 201, 143, 0.25)' }}>
-          <div className="split-showcase-grid">
-            <div>
-              <div
-                className="pill-tag"
-                style={{
-                  marginBottom: 12,
-                  color: 'var(--accent-green)',
-                  borderColor: 'rgba(54, 201, 143, 0.32)',
-                  background: 'rgba(54, 201, 143, 0.1)',
-                }}
-              >
-                <Lock size={12} />
-                AES-256-GCM Vault Encryption
-              </div>
-              <h2 className="card-title" style={{ fontSize: 'clamp(24px, 3vw, 32px)', letterSpacing: '-0.025em', lineHeight: 1.2, marginBottom: 12 }}>
-                Your Discord Token Never Sits in Plaintext
-              </h2>
-              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
-                Every token is encrypted with authenticated <strong>AES-256-GCM</strong> and a unique
-                96-bit random nonce before touching storage. Even database snapshots contain only
-                sealed ciphertext.
-              </p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                <span className="stat-chip">
-                  <ShieldCheck size={13} color="var(--accent-green)" /> Zero Plaintext Storage
-                </span>
-                <span className="stat-chip">
-                  <Lock size={13} color="var(--accent-blue)" /> 96-Bit Random IV
-                </span>
-              </div>
-            </div>
-
-            <div
-              style={{
-                background: '#0A0A0A',
-                border: '1px solid #262626',
-                borderRadius: 12,
-                padding: '20px 22px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 14,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
-                <span className="mono" style={{ color: 'var(--text-secondary)' }}>
-                  {encPhase === 0
-                    ? '1. Input Token'
-                    : encPhase === 1
-                      ? '2. Generating 96-bit Nonce + AES-256-GCM…'
-                      : '3. Sealed in Vault'}
-                </span>
-                <span
-                  className={`status-dot ${encPhase === 2 ? 'status-active' : 'status-paused'}`}
-                  style={{ fontSize: 11.5 }}
-                >
-                  {encPhase === 2 ? 'ENCRYPTED' : 'SEALING'}
-                </span>
-              </div>
-
-              <div
-                className="mono"
-                style={{
-                  padding: '14px 16px',
-                  borderRadius: 10,
-                  background: '#1B1B1B',
-                  border:
-                    encPhase === 2
-                      ? '1px solid rgba(54, 201, 143, 0.45)'
-                      : '1px solid #4A83FF',
-                  fontSize: 12.5,
-                  color: encPhase === 2 ? 'var(--accent-green)' : encPhase === 1 ? 'var(--accent-amber)' : 'var(--text-primary)',
-                  wordBreak: 'break-all',
-                  transition: 'all 0.3s ease',
-                  minHeight: 48,
-                }}
-              >
-                {encPhase === 0
-                  ? '"Trading items — DM @main for prices"'
-                  : encPhase === 1
-                    ? 'iv:9f82a1d4 · key:sha256(vault) -> XOR + GHASH...'
-                    : 'aes256gcm:v1:9f82a1d4e70b:4c91f8a27d3e9b01c88a71f4b2c9e03d'}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Feature Split */}
-        <section className="feature-split anim-fade-up anim-delay-2">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <div className="pill-tag" style={{ alignSelf: 'flex-start', marginBottom: 0 }}>
-              <ShieldCheck size={13} color="var(--primary)" />
-              Built for Reliability
-            </div>
-            <h2 className="landing-section-title">
-              Everything You Need in One Clean Dashboard
-            </h2>
-            <p style={{ margin: 0, fontSize: 15, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-              No complicated scripts or terminal windows. Manage multiple Discord accounts, rotate
-              through message variations, pause or test-send anytime, and track every message sent
-              from your browser.
-            </p>
-
-            <div className="feature-list-rows" style={{ marginTop: 4 }}>
-              <div className="feature-list-row">
-                <div className="account-name" style={{ fontSize: 15, fontWeight: 600 }}>Human-Like Timing &amp; Typing Pulse</div>
-                <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, lineHeight: 1.55 }}>
-                  Slightly varies every delay and shows a natural typing indicator before sending.
-                </div>
-              </div>
-              <div className="feature-list-row">
-                <div className="account-name" style={{ fontSize: 15, fontWeight: 600 }}>Automatic Slowmode &amp; Cooldown Pacing</div>
-                <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, lineHeight: 1.55 }}>
-                  Waits out channel cooldowns automatically and pauses if your account is
-                  challenged.
-                </div>
-              </div>
-              <div className="feature-list-row">
-                <div className="account-name" style={{ fontSize: 15, fontWeight: 600 }}>Edit, Pause &amp; Test-Send Anytime</div>
-                <div className="account-sub" style={{ whiteSpace: 'normal', fontSize: 13.5, lineHeight: 1.55 }}>
-                  Update messages or channel IDs on the fly, or click Run Now to test instantly.
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div>
-            <ArcaneAccessCard
-              isAuthenticated={isAuthenticated}
-              onAskAccess={() => window.open(DISCORD_INVITE_URL, '_blank', 'noopener,noreferrer')}
-              onAction={() => onNavigate(isAuthenticated ? 'dashboard' : 'login')}
-            />
-          </div>
-        </section>
-
         {/* DM Logging Feature Showcase */}
         <section className="card card-highlight anim-fade-up">
           <div className="pill-tag" style={{ marginBottom: 12 }}>
-            <Mail size={13} color="var(--accent-blue)" />
+            <Mail size={13} color="var(--accent)" />
             DM Logging
           </div>
           <div className="split-showcase-grid">
@@ -485,7 +477,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
               </p>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                 <span className="stat-chip">
-                  <Mail size={12} color="var(--accent-blue)" />
+                  <Mail size={12} color="var(--accent)" />
                   New DMs
                 </span>
                 <span className="stat-chip">
@@ -493,7 +485,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   Direct Server Pings
                 </span>
                 <span className="stat-chip">
-                  <Ban size={12} color="#f87171" />
+                  <Ban size={12} color="var(--error)" />
                   Ignores @everyone / @here
                 </span>
               </div>
@@ -502,8 +494,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
             <div style={{ display: 'grid', gap: 14 }}>
               <div
                 style={{
-                  background: '#0A0A0A',
-                  border: '1px solid #262626',
+                  background: 'var(--bg-primary)',
+                  border: '1px solid var(--border-primary)',
                   borderRadius: 12,
                   padding: '18px 20px',
                   fontSize: 13.5,
@@ -515,11 +507,11 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   You Were Pinged
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
-                  <strong>Server:</strong> <span className="mono">Zero&apos;s Server</span> ·{' '}
-                  <strong>Channel:</strong> <span style={{ color: '#93c5fd' }}>#general</span>
+                  <strong>Server:</strong> <span className="mono">Trading Hub</span> ·{' '}
+                  <strong>Channel:</strong> <span style={{ color: '#93c5fd' }}>#trades</span>
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
-                  <strong>Author:</strong> <span style={{ color: '#93c5fd' }}>@19ag</span>
+                  <strong>Author:</strong> <span style={{ color: '#93c5fd' }}>@buyer_99</span>
                 </div>
                 <div
                   className="mono"
@@ -527,23 +519,23 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     marginTop: 10,
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: '#1B1B1B',
-                    border: '1px solid #262626',
+                    background: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-primary)',
                     color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
                 >
-                  &lt;@you&gt; check this out
+                  &lt;@you&gt; still trading?
                 </div>
-                <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--accent-blue)', fontWeight: 500 }}>
+                <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--accent)', fontWeight: 500 }}>
                   Jump: Click Here ↗
                 </div>
               </div>
 
               <div
                 style={{
-                  background: '#0A0A0A',
-                  border: '1px solid #262626',
+                  background: 'var(--bg-primary)',
+                  border: '1px solid var(--border-primary)',
                   borderRadius: 12,
                   padding: '18px 20px',
                   fontSize: 13.5,
@@ -551,12 +543,12 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 }}
               >
                 <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Mail size={15} color="var(--accent-blue)" />
+                  <Mail size={15} color="var(--accent)" />
                   New DM
                 </div>
                 <div style={{ color: 'var(--text-secondary)' }}>
                   <strong>Server:</strong> <span className="mono">Direct Message</span> ·{' '}
-                  <strong>Author:</strong> <span style={{ color: '#93c5fd' }}>@19ag</span>
+                  <strong>Author:</strong> <span style={{ color: '#93c5fd' }}>@zyro</span>
                 </div>
                 <div
                   className="mono"
@@ -564,15 +556,15 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                     marginTop: 10,
                     padding: '10px 12px',
                     borderRadius: 8,
-                    background: '#1B1B1B',
-                    border: '1px solid #262626',
+                    background: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-primary)',
                     color: 'var(--text-primary)',
                     fontSize: 13,
                   }}
                 >
-                  hi
+                  Yo Dragon Gw??? Fr?
                 </div>
-                <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--accent-blue)', fontWeight: 500 }}>
+                <div style={{ marginTop: 10, fontSize: 12.5, color: 'var(--accent)', fontWeight: 500 }}>
                   Jump: Click Here ↗
                 </div>
               </div>
@@ -580,122 +572,16 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           </div>
         </section>
 
-        {/* Premium DM Auto-Responder Live Preview */}
-        <section
-          className="card anim-fade-up"
-          style={{
-            borderColor: 'rgba(216, 172, 85, 0.24)',
-            background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.035) 0%, #171717 55%)',
-          }}
-        >
-          <div className="pill-tag" style={{ marginBottom: 12, color: 'var(--accent-amber)', borderColor: 'rgba(216, 172, 85, 0.28)', background: 'rgba(216, 172, 85, 0.08)' }}>
-            <Crown size={13} />
-            Premium Feature · $4.99 / 2 Weeks
-          </div>
-          <div className="split-showcase-grid">
-            <div>
-              <h2 className="card-title" style={{ fontSize: 'clamp(24px, 3vw, 32px)', letterSpacing: '-0.025em', lineHeight: 1.2, marginBottom: 12 }}>
-                Discord DM Auto-Responder
-              </h2>
-              <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
-                Separate from your campaigns—enable DM Auto-Responder per Discord account. Whenever
-                someone sends you a Direct Message, Owlcast waits a natural delay, shows typing,
-                and sends your custom reply with a per-user cooldown so it never loops.
-              </p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
-                <span className="stat-chip">
-                  <MessageCircle size={12} color="var(--accent-amber)" />
-                  DM-Only Replies
-                </span>
-                <span className="stat-chip">
-                  <Clock size={12} color="var(--accent-blue)" />
-                  Per-User Cooldown
-                </span>
-                <span className="stat-chip">
-                  <PenLine size={12} color="var(--accent-green)" />
-                  Custom Message
-                </span>
-              </div>
-              <a
-                href={DISCORD_INVITE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-primary"
-                style={{ padding: '11px 20px', fontSize: 14, textDecoration: 'none' }}
-              >
-                Buy in Discord — $4.99 / 2w
-                <ArrowRight size={14} />
-              </a>
-            </div>
-
-            <div
-              style={{
-                background: '#0A0A0A',
-                border: '1px solid #262626',
-                borderRadius: 12,
-                padding: '20px 22px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 14,
-                minHeight: 196,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                <span className="mono">Direct Message · @buyer_01</span>
-                <span className="status-dot status-active" style={{ fontSize: 12 }}>
-                  <span className="live-dot" /> Live Preview
-                </span>
-              </div>
-
-              <div
-                style={{
-                  alignSelf: 'flex-start',
-                  background: '#1B1B1B',
-                  border: '1px solid #262626',
-                  borderRadius: '12px 12px 12px 3px',
-                  padding: '11px 15px',
-                  fontSize: 14,
-                }}
-              >
-                <strong style={{ color: '#93c5fd', fontSize: 12 }}>@buyer_01</strong>
-                <div style={{ marginTop: 3 }}>hey, still available? price?</div>
-              </div>
-
-              {dmStep === 1 && (
-                <div style={{ alignSelf: 'flex-end', fontSize: 13, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
-                  Alex is typing…
-                </div>
-              )}
-
-              {dmStep === 2 && (
-                <div
-                  style={{
-                    alignSelf: 'flex-end',
-                    background: 'var(--info-bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: '12px 12px 3px 12px',
-                    padding: '11px 15px',
-                    fontSize: 14,
-                  }}
-                >
-                  <strong style={{ color: 'var(--accent-amber)', fontSize: 12 }}>You (Auto-Reply)</strong>
-                  <div style={{ marginTop: 3 }}>check my bio / dm @main</div>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-
-        {/* 2-Card Plan Comparison */}
+        {/* Simple, Transparent Pricing */}
         <section className="anim-fade-up section-ambient-wrap">
           <div className="section-ambient-glow" aria-hidden="true" />
           <div style={{ textAlign: 'center', marginBottom: 32, position: 'relative', zIndex: 1 }}>
             <div className="pill-tag" style={{ marginBottom: 12 }}>
-              <Crown size={12} color="var(--accent-amber)" />
-              Simple Access Plans
+              <Crown size={12} color="var(--warning)" />
+              Simple, Transparent Pricing
             </div>
             <h2 className="landing-section-title">
-              Choose Standard or Unlock DM Auto-Responder
+              Start Free, Upgrade When You Scale
             </h2>
           </div>
 
@@ -709,7 +595,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
                   <span style={{ fontSize: 32, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--text-primary)' }}>
-                    Free
+                    $0
                   </span>
                   <span style={{ fontSize: 13.5, color: 'var(--text-secondary)' }}>
                     / 7 days · instant Discord login
@@ -720,19 +606,19 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> 1 Discord Account
+                    <Check size={15} color="var(--accent)" /> 1 Discord Account
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> Up to 5 Campaigns Max
+                    <Check size={15} color="var(--accent)" /> Up to 5 Campaigns Max
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> No Watermark &amp; No Credit Card Required
+                    <Check size={15} color="var(--accent)" /> No Watermark &amp; No Credit Card Required
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> Auto-Slowmode &amp; REST Proxy Isolation
+                    <Check size={15} color="var(--accent)" /> Auto-Slowmode &amp; REST Proxy Isolation
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-blue)" /> Real-Time DM &amp; Ping Webhook Logging
+                    <Check size={15} color="var(--accent)" /> Real-Time DM &amp; Ping Webhook Logging
                   </span>
                 </div>
               </div>
@@ -755,27 +641,27 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 flexDirection: 'column',
                 justifyContent: 'space-between',
                 gap: 24,
-                borderColor: 'rgba(216, 172, 85, 0.36)',
-                background: 'linear-gradient(165deg, rgba(216, 172, 85, 0.06) 0%, #171717 58%)',
-                boxShadow: '0 24px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(216, 172, 85, 0.14)',
+                borderColor: 'rgba(77, 131, 247, 0.45)',
+                background: 'linear-gradient(165deg, rgba(77, 131, 247, 0.08) 0%, var(--bg-card) 58%)',
+                boxShadow: '0 24px 54px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(77, 131, 247, 0.16)',
               }}
             >
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                   <h3 className="card-title" style={{ margin: 0, fontSize: 19, display: 'flex', alignItems: 'center', gap: 7 }}>
-                    <Crown size={17} color="var(--accent-amber)" />
+                    <Crown size={17} color="var(--warning)" />
                     Premium
                   </h3>
                   <span
                     className="pill-tag"
                     style={{
                       marginBottom: 0,
-                      color: 'var(--accent-amber)',
-                      borderColor: 'rgba(216, 172, 85, 0.35)',
-                      background: 'rgba(216, 172, 85, 0.1)',
+                      color: 'var(--accent)',
+                      borderColor: 'rgba(77, 131, 247, 0.35)',
+                      background: 'rgba(77, 131, 247, 0.12)',
                     }}
                   >
-                    Full Automation
+                    Most Popular
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
@@ -791,19 +677,19 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                 </p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, fontSize: 14, color: 'var(--text-secondary)' }}>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-amber)" /> Up to 10 Discord Accounts
+                    <Check size={15} color="var(--accent)" /> Up to 10 Discord Accounts
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-amber)" /> Unlimited Campaigns
+                    <Check size={15} color="var(--accent)" /> Unlimited Campaigns
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-amber)" /> 1-on-1 DM Auto-Responder (Skips Group DMs)
+                    <Check size={15} color="var(--accent)" /> 1-on-1 DM Auto-Responder (Skips Group DMs)
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-amber)" /> Unlimited Daily Messages &amp; Premium Badge
+                    <Check size={15} color="var(--accent)" /> Unlimited Daily Messages &amp; Premium Badge
                   </span>
                   <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Check size={15} color="var(--accent-amber)" /> Priority Discord Support
+                    <Check size={15} color="var(--accent)" /> Priority Discord Support
                   </span>
                 </div>
               </div>
@@ -821,49 +707,68 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           </div>
         </section>
 
-        {/* Transparency & Architecture */}
+        {/* Frequently Asked Questions */}
         <section className="anim-fade-up">
-          <div style={{ textAlign: 'center', marginBottom: 30 }}>
-            <div className="pill-tag" style={{ marginBottom: 12 }}>
-              <ShieldCheck size={12} color="var(--accent-blue)" />
-              Transparency &amp; Architecture
-            </div>
+          <div style={{ textAlign: 'center', marginBottom: 28 }}>
             <h2 className="landing-section-title">
-              How Owlcast Handles Access &amp; Data
+              Frequently Asked Questions
             </h2>
+            <p style={{ margin: '8px auto 0', fontSize: 14.5, color: 'var(--text-secondary)', maxWidth: 520 }}>
+              Everything you need to know about getting started with Owlcast.
+            </p>
           </div>
 
-          <div className="trust-grid">
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Authorization &amp; Scope
-              </h3>
-              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                Workspace sign-in uses Discord OAuth2. Campaign accounts are connected by you inside
-                your dashboard; Owlcast is an independent tool and is not affiliated with or
-                endorsed by Discord.
-              </p>
-            </div>
-
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Encrypted Token Storage
-              </h3>
-              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                Submitted tokens are encrypted with AES-256-GCM and a unique 96-bit nonce before
-                persistence. You can remove any connected account or pause campaigns at any time.
-              </p>
-            </div>
-
-            <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Documentation &amp; Support
-              </h3>
-              <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                Review setup guides in Docs, answers in FAQ, and release notes in Changelog, or open
-                a ticket in our Discord server for subscription and technical help.
-              </p>
-            </div>
+          <div className="card" style={{ padding: '10px 18px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {LANDING_FAQS.map((item, idx) => {
+              const isOpen = openFaq === idx;
+              return (
+                <div
+                  key={item.q}
+                  style={{
+                    borderRadius: 10,
+                    background: isOpen ? 'var(--bg-secondary)' : 'transparent',
+                    border: `1px solid ${isOpen ? 'var(--border-primary)' : 'transparent'}`,
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                    style={{
+                      width: '100%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '14px 16px',
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-primary)',
+                      fontSize: 14.5,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <span>{item.q}</span>
+                    <ChevronDown
+                      size={16}
+                      color="var(--text-secondary)"
+                      style={{
+                        flexShrink: 0,
+                        transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform 0.2s ease',
+                      }}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div style={{ padding: '0 16px 14px', fontSize: 13.5, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                      {item.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -873,8 +778,8 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
           style={{
             textAlign: 'center',
             padding: '40px 28px',
-            background: 'var(--surface)',
-            borderColor: 'var(--border)',
+            background: 'var(--bg-card)',
+            borderColor: 'var(--border-primary)',
           }}
         >
           <h2
