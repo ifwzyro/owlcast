@@ -2146,7 +2146,7 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			"6. Adaptive Energy & Zero Repetition: Match their message length and energy ('yo' -> 'yoo wsp gng', detailed offer -> sharp reply). Read the full chat history so you NEVER ask something already answered or repeat phrasing.\n"+
 			"7. Language Matching: Automatically detect the language, dialect, or romanized slang (English, Hinglish, Spanish, Arabic, Tagalog, etc.) of their latest message and reply naturally in that exact same language & vibe.\n"+
 			"8. Natural Human Texting: Keep replies short (1–2 punchy sentences), lowercase/casual punctuation, natural slang (son, gng, bro nah, rn, ngl, fr, tbh, wsp, bet, lowkey), and expressive emojis (😭, 💀, 🥀, 😂, 🔥, 👀, 🤝). Never wrap your reply in quotes or bullet lists.\n"+
-			"9. Reaction GIFs: Send a reaction GIF when someone cracks a joke, sends a wild lowball, memes, or greets you by appending [GIF: short 2-word search] at the end (e.g. [GIF: ishowspeed laugh], [GIF: let him cook], [GIF: cat shocked], [GIF: side eye]). You can even reply with just a short reaction + GIF.\n"+
+			"9. Reaction GIFs: Only when a reaction GIF genuinely fits the joke/moment (not on every message), append one of these exact tags at the end: [GIF: speed laugh], [GIF: side eye], [GIF: let him cook], [GIF: cat shocked], [GIF: cat nod], [GIF: crying laugh], or a super specific 2-word meme search.\n"+
 			"10. Ready-to-Deal Owner Ping: If the buyer is genuinely ready to trade/pay right now or urgently needs the owner, append [PING_OWNER] at the very end (hidden from user) and tell them you're hopping on in a sec.\n"+
 			"Your Discord identity: %s\n"+
 			"Owner custom instructions: %s\n"+
@@ -2269,19 +2269,23 @@ func extractGIFTag(reply string) (string, string) {
 	return clean, query
 }
 
-func fallbackReactionGIF(query string) string {
+func curatedReactionGIF(query string) string {
 	low := strings.ToLower(query)
 	switch {
-	case strings.Contains(low, "speed") || strings.Contains(low, "laugh") || strings.Contains(low, "funny") || strings.Contains(low, "lmao"):
+	case strings.Contains(low, "speed") || strings.Contains(low, "laugh") || strings.Contains(low, "lmao") || strings.Contains(low, "funny"):
 		return "https://tenor.com/view/ishowspeed-try-not-to-laugh-gif-12598520105396066942"
+	case strings.Contains(low, "side eye") || strings.Contains(low, "stare") || strings.Contains(low, "disappoint") || strings.Contains(low, "help"):
+		return "https://tenor.com/view/side-eye-dog-gif-26397166"
 	case strings.Contains(low, "cook"):
 		return "https://tenor.com/view/let-him-cook-woody-toy-story-gif-13913786411229237364"
 	case strings.Contains(low, "shock") || strings.Contains(low, "what") || strings.Contains(low, "bruh") || strings.Contains(low, "wild"):
 		return "https://tenor.com/view/cat-shocked-gif-26397165"
+	case strings.Contains(low, "cry"):
+		return "https://tenor.com/view/crying-laughing-emoji-gif-25614537"
 	case strings.Contains(low, "nod") || strings.Contains(low, "bet") || strings.Contains(low, "deal") || strings.Contains(low, "w "):
 		return "https://tenor.com/view/cat-nodding-head-gif-25614536"
 	default:
-		return "https://tenor.com/view/ishowspeed-gif-26032820"
+		return ""
 	}
 }
 
@@ -2290,21 +2294,24 @@ func (e *SenderEngine) searchDiscordGIF(ctx context.Context, accountID, token, q
 	if q == "" {
 		return ""
 	}
+	if curated := curatedReactionGIF(q); curated != "" {
+		return curated
+	}
 	gCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	u := fmt.Sprintf("%s/gifs/search?q=%s&media_format=gif&provider=tenor&locale=en-US&limit=5", discordAPIBase, url.QueryEscape(q))
+	u := fmt.Sprintf("%s/gifs/search?q=%s&media_format=gif&provider=tenor&locale=en-US&limit=3", discordAPIBase, url.QueryEscape(q))
 	req, err := http.NewRequestWithContext(gCtx, http.MethodGet, u, nil)
 	if err != nil {
-		return fallbackReactionGIF(q)
+		return ""
 	}
 	applyDiscordHeaders(req, token)
 	resp, err := e.doDiscordREST(accountID, req)
 	if err != nil {
-		return fallbackReactionGIF(q)
+		return ""
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fallbackReactionGIF(q)
+		return ""
 	}
 	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<18))
 	var results []struct {
@@ -2312,16 +2319,13 @@ func (e *SenderEngine) searchDiscordGIF(ctx context.Context, accountID, token, q
 		Src string `json:"src"`
 	}
 	if json.Unmarshal(bodyBytes, &results) != nil || len(results) == 0 {
-		return fallbackReactionGIF(q)
+		return ""
 	}
-	pick := results[mrand.Intn(len(results))]
-	if strings.TrimSpace(pick.URL) != "" {
-		return strings.TrimSpace(pick.URL)
+	// Always pick the #1 top relevance match so we never send a random off-topic GIF
+	if strings.TrimSpace(results[0].URL) != "" {
+		return strings.TrimSpace(results[0].URL)
 	}
-	if strings.TrimSpace(pick.Src) != "" {
-		return strings.TrimSpace(pick.Src)
-	}
-	return fallbackReactionGIF(q)
+	return strings.TrimSpace(results[0].Src)
 }
 
 func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
