@@ -1,13 +1,13 @@
 :root {
   /* Backgrounds */
-  --background: #0A0A0A;
-  --surface: #121214;
-  --surface-secondary: #17171A;
-  --surface-hover: #1E1E22;
+  --background: #0B0B0D;
+  --surface: #141417;
+  --surface-secondary: #19191D;
+  --surface-hover: #212126;
 
   /* Borders */
-  --border: rgba(255, 255, 255, 0.08);
-  --border-hover: rgba(255, 255, 255, 0.16);
+  --border: #2B2B32;
+  --border-hover: #3D3D47;
 
   /* Primary accent */
   --primary: #4A83FF;
@@ -109,8 +109,8 @@ select {
 .navbar {
   min-height: 60px;
   height: auto;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(10, 10, 10, 0.86);
+  border-bottom: 1px solid #26262C;
+  background: rgba(11, 11, 13, 0.88);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   position: sticky;
@@ -375,14 +375,14 @@ select {
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.1);
+  background: #1D1D22;
+  border-color: #32323A;
   color: var(--text-primary);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.18);
+  background: #25252C;
+  border-color: #42424D;
   transform: translateY(-1px);
 }
 
@@ -420,13 +420,13 @@ select {
 
 /* Empty box */
 .empty-box {
-  border: 1px dashed rgba(255, 255, 255, 0.1);
+  border: 1px dashed #32323A;
   border-radius: 12px;
   padding: 32px 16px;
   text-align: center;
   color: var(--text-muted);
   font-size: 13.5px;
-  background: rgba(255, 255, 255, 0.015);
+  background: #17171B;
 }
 
 /* Grid lists */
@@ -444,8 +444,8 @@ select {
   padding: 13px 16px;
   border-radius: 12px;
   background: var(--surface-secondary);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+  border: 1px solid #303038;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
   transition: border-color 0.15s ease, background-color 0.15s ease;
   min-width: 0;
   max-width: 100%;
@@ -453,7 +453,7 @@ select {
 }
 
 .account-item:hover {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: #42424D;
 }
 
 .account-meta {
@@ -1395,18 +1395,18 @@ input:checked + .slider:before {
 
 .camp-card-v2 {
   background: var(--surface-secondary);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid #303038;
   border-radius: 12px;
   padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 14px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
   transition: border-color 0.15s ease;
 }
 
 .camp-card-v2:hover {
-  border-color: rgba(255, 255, 255, 0.14);
+  border-color: #42424D;
 }
 
 .autosender-summary-bar {
@@ -1416,8 +1416,8 @@ input:checked + .slider:before {
   padding: 18px 20px;
   border-radius: 12px;
   background: var(--surface-secondary);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+  border: 1px solid #303038;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
   margin-bottom: 16px;
 }
 
