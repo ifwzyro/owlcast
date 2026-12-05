@@ -995,6 +995,8 @@ type SenderEngine struct {
 	autoReplyMu      sync.Mutex
 	autoReplyLast    map[string]time.Time
 	aiOwnerSteppedIn map[string]time.Time
+	aiSendingCount   map[string]int
+	aiLastAutoSent   map[string]time.Time
 	aiTurns          map[string]aiTurnState
 	selfSentMsgIDs   map[string]time.Time
 	ctxMu            sync.RWMutex
@@ -1021,6 +1023,8 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		dmListeners:      make(map[string]context.CancelFunc),
 		autoReplyLast:    make(map[string]time.Time),
 		aiOwnerSteppedIn: make(map[string]time.Time),
+		aiSendingCount:   make(map[string]int),
+		aiLastAutoSent:   make(map[string]time.Time),
 		aiTurns:          make(map[string]aiTurnState),
 		selfSentMsgIDs:   make(map[string]time.Time),
 	}
@@ -2348,12 +2352,16 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 				// If the human account owner manually sends a DM, pause AI for that DM channel so it stops automatically when they step in.
 				if msg.Author.ID == selfID {
 					if msg.GuildID == "" && msg.ChannelID != "" {
+						chanKey := accountID + ":" + msg.ChannelID
 						e.autoReplyMu.Lock()
 						_, wasAutoSent := e.selfSentMsgIDs[msg.ID]
+						inFlight := e.aiSendingCount[chanKey] > 0
+						lastAuto, hasAuto := e.aiLastAutoSent[chanKey]
+						recentAuto := hasAuto && time.Since(lastAuto) < 8*time.Second
 						if wasAutoSent {
 							delete(e.selfSentMsgIDs, msg.ID)
-						} else {
-							e.aiOwnerSteppedIn[accountID+":"+msg.ChannelID] = time.Now()
+						} else if !inFlight && !recentAuto {
+							e.aiOwnerSteppedIn[chanKey] = time.Now()
 						}
 						e.autoReplyMu.Unlock()
 					}
@@ -2552,6 +2560,11 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 									return
 								}
 
+								e.autoReplyMu.Lock()
+								e.aiSendingCount[chanKey]++
+								e.aiLastAutoSent[chanKey] = time.Now()
+								e.autoReplyMu.Unlock()
+
 								var res SendResult
 								if strings.TrimSpace(finalReply) != "" {
 									res = e.sendChannelMessage(ctx, accountID, token, chID, finalReply, true)
@@ -2566,6 +2579,11 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 										select {
 										case <-time.After(450 * time.Millisecond):
 										case <-ctx.Done():
+											e.autoReplyMu.Lock()
+											if e.aiSendingCount[chanKey] > 0 {
+												e.aiSendingCount[chanKey]--
+											}
+											e.autoReplyMu.Unlock()
 											return
 										}
 									}
@@ -2579,6 +2597,12 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 										res = gifRes
 									}
 								}
+								e.autoReplyMu.Lock()
+								if e.aiSendingCount[chanKey] > 0 {
+									e.aiSendingCount[chanKey]--
+								}
+								e.aiLastAutoSent[chanKey] = time.Now()
+								e.autoReplyMu.Unlock()
 								if res.OK {
 									detail := fmt.Sprintf("Auto-replied DM from @%s", authorName)
 									if usedAI {
