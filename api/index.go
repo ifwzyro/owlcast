@@ -488,13 +488,15 @@ func getReferralConfig(db Database) (int, int) {
 }
 
 type Store struct {
-	mu       sync.RWMutex
-	neonMu   sync.Mutex
-	dbPath   string
-	pg       *sql.DB
-	cached   Database
-	hasCache bool
-	writeCh  chan []byte
+	mu          sync.RWMutex
+	neonMu      sync.Mutex
+	dbPath      string
+	pg          *sql.DB
+	cached      Database
+	hasCache    bool
+	writeSeq    uint64
+	lastNeonSeq uint64
+	writeCh     chan []byte
 }
 
 func DefaultDataDir() string {
@@ -596,7 +598,12 @@ func NewStore(dataDir string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) writeNeonRawLocked(raw []byte) error {
+func (s *Store) writeNeonRawSeq(raw []byte, seq uint64) error {
+	s.neonMu.Lock()
+	defer s.neonMu.Unlock()
+	if seq > 0 && seq < s.lastNeonSeq {
+		return nil
+	}
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -607,6 +614,9 @@ func (s *Store) writeNeonRawLocked(raw []byte) error {
 		`, string(raw))
 		cancel()
 		if err == nil {
+			if seq > s.lastNeonSeq {
+				s.lastNeonSeq = seq
+			}
 			return nil
 		}
 		time.Sleep(150 * time.Millisecond)
@@ -615,23 +625,16 @@ func (s *Store) writeNeonRawLocked(raw []byte) error {
 	return err
 }
 
-func (s *Store) writeNeonRaw(raw []byte) error {
-	s.neonMu.Lock()
-	defer s.neonMu.Unlock()
-	return s.writeNeonRawLocked(raw)
-}
-
 func (s *Store) Flush() {
 	if s.pg == nil {
 		return
 	}
-	s.neonMu.Lock()
-	defer s.neonMu.Unlock()
 	s.mu.RLock()
 	raw, err := json.Marshal(s.cached)
+	seq := s.writeSeq
 	s.mu.RUnlock()
 	if err == nil {
-		_ = s.writeNeonRawLocked(raw)
+		_ = s.writeNeonRawSeq(raw, seq)
 	}
 }
 
@@ -670,13 +673,15 @@ func (s *Store) readLocked() Database {
 func (s *Store) writeLocked(db Database) error {
 	s.cached = db
 	s.hasCache = true
+	s.writeSeq++
+	seq := s.writeSeq
 
 	if s.pg != nil {
 		raw, err := json.Marshal(db)
 		if err != nil {
 			return err
 		}
-		return s.writeNeonRaw(raw)
+		return s.writeNeonRawSeq(raw, seq)
 	}
 
 	raw, err := json.MarshalIndent(db, "", "  ")

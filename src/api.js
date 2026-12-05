@@ -70,7 +70,7 @@ export const api = {
   login: (payload) =>
     request('/api/auth/login', { method: 'POST', body: JSON.stringify(payload) }),
   securityConfig: () => request('/api/auth/security-config'),
-  getMe: () => request('/api/auth/me'),
+  getMe: () => request('/api/auth/me', { timeoutMs: 8000 }),
   updatePreferences: (payload) =>
     request('/api/auth/preferences', { method: 'PATCH', body: JSON.stringify(payload) }),
   claimReferral: (code) =>
