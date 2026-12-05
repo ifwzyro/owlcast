@@ -79,7 +79,7 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
 
           <h1 className="landing-hero-title">
             Send Discord Messages{' '}
-            <span style={{ color: 'var(--accent)' }}>Around the Clock</span>
+            <span style={{ color: 'var(--accent)' }}>24/7 Easily</span>
           </h1>
 
           <p
