@@ -130,9 +130,11 @@ export function CreateCampaignModal({
   const isEdit = Boolean(initialCampaign);
 
   const [name, setName] = useState(initialCampaign?.name || '');
-  const [accountId, setAccountId] = useState(
-    initialCampaign?.accountId || accounts[0]?.id || ''
-  );
+  const [accountId, setAccountId] = useState(() => {
+    const initId = initialCampaign?.accountId;
+    if (initId && accounts.some((a) => a.id === initId)) return initId;
+    return accounts[0]?.id || '';
+  });
   const [contentMode, setContentMode] = useState(initialCampaign?.contentMode || 'rotation');
   const [messages, setMessages] = useState(
     initialCampaign?.messages?.length ? initialCampaign.messages : ['']
