@@ -1854,6 +1854,9 @@ func resolveAIEndpoints(store *Store) []aiEndpoint {
 	// Priority order: Groq (fastest) -> OpenRouter -> Gemini -> Custom AI_API_KEY / OpenAI
 	appendGroup(os.Getenv("GROQ_API_KEY"), dbCfg.GroqKeys, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL", dbCfg.GroqModel)
 	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "OPENROUTER_MODEL", dbCfg.OpenRouterModel)
+	if os.Getenv("OPENROUTER_MODEL") == "" && dbCfg.OpenRouterModel == "" {
+		appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_MODEL", "")
+	}
 	appendGroup(os.Getenv("GEMINI_API_KEY"), dbCfg.GeminiKeys, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "GEMINI_MODEL", dbCfg.GeminiModel)
 
 	customBase := strings.TrimSpace(os.Getenv("AI_API_BASE"))
@@ -1911,8 +1914,9 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			"max_tokens":  140,
 			"temperature": 0.85,
 		})
+		endpointURL := strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/chat/completions") + "/chat/completions"
 		aiCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
-		req, err := http.NewRequestWithContext(aiCtx, http.MethodPost, ep.Base+"/chat/completions", bytes.NewReader(reqBody))
+		req, err := http.NewRequestWithContext(aiCtx, http.MethodPost, endpointURL, bytes.NewReader(reqBody))
 		if err != nil {
 			cancel()
 			lastErr = err
@@ -1932,7 +1936,17 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 		cancel()
 
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			lastErr = fmt.Errorf("AI HTTP %d", resp.StatusCode)
+			var errObj struct {
+				Error struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			_ = json.Unmarshal(bodyBytes, &errObj)
+			if errObj.Error.Message != "" {
+				lastErr = fmt.Errorf("AI HTTP %d (%s): %s", resp.StatusCode, ep.Model, errObj.Error.Message)
+			} else {
+				lastErr = fmt.Errorf("AI HTTP %d (%s)", resp.StatusCode, ep.Model)
+			}
 			continue
 		}
 		var out struct {
@@ -2387,34 +2401,33 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 										finalReply = aiText
 										usedAI = true
 									} else {
-										log.Printf("DM AI reply failed for @%s: %v", authorName, aiErr)
+										_ = e.store.Update(func(db *Database) {
+											var ownerID string
+											for _, a := range db.Accounts {
+												if a.ID == accountID {
+													ownerID = a.UserID
+													break
+												}
+											}
+											if ownerID == "" {
+												return
+											}
+											db.Logs = append([]ActivityLog{{
+												ID:              NewID(),
+												UserID:          ownerID,
+												CampaignID:      accountID,
+												CampaignName:    "DM Auto-Responder",
+												ChannelID:       chID,
+												AccountUsername: authorName,
+												Status:          "error",
+												Detail:          fmt.Sprintf("AI reply failed: %v", aiErr),
+												Timestamp:       time.Now().UTC().Format(time.RFC3339Nano),
+											}}, db.Logs...)
+											if len(db.Logs) > 250 {
+												db.Logs = db.Logs[:250]
+											}
+										})
 										if finalReply == "" {
-											_ = e.store.Update(func(db *Database) {
-												var ownerID string
-												for _, a := range db.Accounts {
-													if a.ID == accountID {
-														ownerID = a.UserID
-														break
-													}
-												}
-												if ownerID == "" {
-													return
-												}
-												db.Logs = append([]ActivityLog{{
-													ID:              NewID(),
-													UserID:          ownerID,
-													CampaignID:      accountID,
-													CampaignName:    "DM Auto-Responder",
-													ChannelID:       chID,
-													AccountUsername: authorName,
-													Status:          "error",
-													Detail:          fmt.Sprintf("AI reply failed: %v", aiErr),
-													Timestamp:       time.Now().UTC().Format(time.RFC3339Nano),
-												}}, db.Logs...)
-												if len(db.Logs) > 250 {
-													db.Logs = db.Logs[:250]
-												}
-											})
 											return
 										}
 									}
