@@ -1684,12 +1684,13 @@ func isPremiumUser(u User) bool {
 }
 
 type autoReplyConfig struct {
-	Mode        string
-	Message     string
-	AIPrompt    string
-	CooldownMin int
-	MaxTurns    int
-	StopOnOwner bool
+	Mode            string
+	Message         string
+	AIPrompt        string
+	CampaignContext string
+	CooldownMin     int
+	MaxTurns        int
+	StopOnOwner     bool
 }
 
 type aiChatMessage struct {
@@ -1736,13 +1737,40 @@ func (e *SenderEngine) getAutoReplyConfigForAccount(accountID string) (autoReply
 				if mode == "ai" && !acc.AutoReplyStopOnOwner && acc.AutoReplyMaxTurns == 0 {
 					stopOnOwner = true
 				}
+				var campParts []string
+				for _, c := range db.Campaigns {
+					if c.AccountID == accountID && len(c.Messages) > 0 {
+						statusTag := c.Status
+						var previewMsgs []string
+						for idxM, m := range c.Messages {
+							if idxM >= 3 {
+								break
+							}
+							trimmed := strings.TrimSpace(m)
+							if len(trimmed) > 220 {
+								trimmed = trimmed[:220] + "…"
+							}
+							if trimmed != "" {
+								previewMsgs = append(previewMsgs, trimmed)
+							}
+						}
+						if len(previewMsgs) > 0 {
+							campParts = append(campParts, fmt.Sprintf("[%s (%s)]: %s", c.Name, statusTag, strings.Join(previewMsgs, " | ")))
+						}
+					}
+				}
+				campCtx := strings.Join(campParts, "\n")
+				if len(campCtx) > 1200 {
+					campCtx = campCtx[:1200] + "…"
+				}
 				cfg = autoReplyConfig{
-					Mode:        mode,
-					Message:     strings.TrimSpace(acc.AutoReplyMessage),
-					AIPrompt:    strings.TrimSpace(acc.AutoReplyAIPrompt),
-					CooldownMin: cd,
-					MaxTurns:    maxTurns,
-					StopOnOwner: stopOnOwner,
+					Mode:            mode,
+					Message:         strings.TrimSpace(acc.AutoReplyMessage),
+					AIPrompt:        strings.TrimSpace(acc.AutoReplyAIPrompt),
+					CampaignContext: campCtx,
+					CooldownMin:     cd,
+					MaxTurns:        maxTurns,
+					StopOnOwner:     stopOnOwner,
 				}
 				enabled = true
 				return
@@ -1882,18 +1910,26 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 		persona = "Keep the buyer engaged naturally about the trade/offer until I'm back."
 	}
 
+	campInfo := cfg.CampaignContext
+	if campInfo == "" {
+		campInfo = "No active channel campaign posts found."
+	}
+
 	systemPrompt := fmt.Sprintf(
 		"You are replying in a 1-on-1 Discord DM on behalf of the account owner while they are away. "+
 			"Sound 100%% like a real, chill human Discord user — NEVER robotic, NEVER formal, and NEVER mention being an AI or bot.\n"+
-			"Style rules:\n"+
-			"- Keep replies short (1-2 casual sentences, usually lowercase or natural Discord texting).\n"+
+			"Context (what this account is currently posting/trading in Discord channels):\n%s\n\n"+
+			"Style & intelligence rules:\n"+
+			"- Use the campaign/trade context above so you know EXACTLY what items, offers, servers, or promos they are messaging about.\n"+
+			"- Language matching: Automatically detect the language and style (including Hinglish, Spanish, Arabic, Tagalog, French, etc.) of the user's latest message and reply naturally in that exact same language.\n"+
+			"- Keep replies short (1-2 casual sentences, natural Discord texting).\n"+
 			"- If they joke, tease, or send memes/banter, laugh it off or joke back naturally while keeping the vibe friendly.\n"+
-			"- Use recent chat context so you never repeat yourself or ask something already answered.\n"+
+			"- Use recent chat history so you never repeat yourself or ask something already answered.\n"+
 			"- Keep the conversation moving naturally until the owner steps in.\n"+
 			"- Never invent fake payment links, never reveal tokens/passwords, and never agree to sketchy middlemen.\n"+
 			"Owner instructions: %s\n"+
 			"Chatting with Discord user: @%s",
-		persona, buyerName,
+		campInfo, persona, buyerName,
 	)
 
 	messages := []aiChatMessage{{Role: "system", Content: systemPrompt}}
@@ -1915,7 +1951,7 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			"temperature": 0.85,
 		})
 		endpointURL := strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/chat/completions") + "/chat/completions"
-		aiCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		aiCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 		req, err := http.NewRequestWithContext(aiCtx, http.MethodPost, endpointURL, bytes.NewReader(reqBody))
 		if err != nil {
 			cancel()
@@ -2387,6 +2423,9 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 						if shouldReply {
 							go func() {
 								humanWait := time.Duration(2500+mrand.Intn(3500)) * time.Millisecond
+								if cfg.Mode == "ai" {
+									humanWait = time.Duration(350+mrand.Intn(400)) * time.Millisecond
+								}
 								select {
 								case <-time.After(humanWait):
 								case <-ctx.Done():
