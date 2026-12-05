@@ -263,6 +263,34 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     }
   }
 
+  async function flushCampaignToggle(campaignId, campaignName) {
+    if (toggleTimersRef.current[campaignId]) return;
+    toggleTimersRef.current[campaignId] = true;
+    try {
+      while (pendingStatusRef.current[campaignId]) {
+        const desiredStatus = pendingStatusRef.current[campaignId];
+        delete pendingStatusRef.current[campaignId];
+        const targetEpoch = loadEpochRef.current;
+        const res = await api.updateCampaign(campaignId, { status: desiredStatus });
+        lastMutationAtRef.current = Date.now();
+        if (!pendingStatusRef.current[campaignId]) {
+          if (res?.campaign && loadEpochRef.current === targetEpoch) {
+            setCampaigns((prev) =>
+              prev.map((c) => (c.id === campaignId ? res.campaign : c))
+            );
+          }
+          showToast(desiredStatus === 'running' ? `Started "${campaignName}"` : `Paused "${campaignName}"`);
+        }
+      }
+    } catch (err) {
+      delete pendingStatusRef.current[campaignId];
+      loadAll(false);
+      showToast(err.message);
+    } finally {
+      delete toggleTimersRef.current[campaignId];
+    }
+  }
+
   function handleToggleCampaign(campaign) {
     if (bulkBusy) return;
     const nextStatus = campaign.status === 'running' ? 'paused' : 'running';
@@ -270,33 +298,11 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     lastMutationAtRef.current = Date.now();
     pendingStatusRef.current[campaign.id] = nextStatus;
 
-    // Instant zero-latency UI update
+    // Instant zero-latency UI update + immediate leading-edge API call
     setCampaigns((prev) =>
       prev.map((c) => (c.id === campaign.id ? { ...c, status: nextStatus } : c))
     );
-
-    // Trailing throttle (350ms) coalesces rapid clicks into a single API request
-    if (toggleTimersRef.current[campaign.id]) {
-      clearTimeout(toggleTimersRef.current[campaign.id]);
-    }
-    const targetEpoch = loadEpochRef.current;
-    toggleTimersRef.current[campaign.id] = setTimeout(async () => {
-      delete toggleTimersRef.current[campaign.id];
-      const desiredStatus = pendingStatusRef.current[campaign.id] || nextStatus;
-      try {
-        const res = await api.updateCampaign(campaign.id, { status: desiredStatus });
-        lastMutationAtRef.current = Date.now();
-        if (res?.campaign && loadEpochRef.current === targetEpoch) {
-          setCampaigns((prev) =>
-            prev.map((c) => (c.id === campaign.id ? res.campaign : c))
-          );
-        }
-        showToast(desiredStatus === 'running' ? `Started "${campaign.name}"` : `Paused "${campaign.name}"`);
-      } catch (err) {
-        loadAll(false);
-        showToast(err.message);
-      }
-    }, 350);
+    flushCampaignToggle(campaign.id, campaign.name);
   }
 
   async function handleRunNow(campaign) {

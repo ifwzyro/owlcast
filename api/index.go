@@ -942,9 +942,10 @@ type SenderEngine struct {
 	proxyClients    []*http.Client
 	lastProxyHealth *ProxyHealthSummary
 
-	locksMu     sync.Mutex
-	active      map[string]bool
-	gatesMu     sync.Mutex
+	locksMu         sync.Mutex
+	active          map[string]bool
+	campaignCancels map[string]context.CancelFunc
+	gatesMu         sync.Mutex
 	gates       map[string]*AccountGate
 	dmMu          sync.Mutex
 	dmListeners   map[string]context.CancelFunc
@@ -967,8 +968,9 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		},
 		proxyEntries:  entries,
 		proxyClients:  proxyClients,
-		active:        make(map[string]bool),
-		gates:         make(map[string]*AccountGate),
+		active:          make(map[string]bool),
+		campaignCancels: make(map[string]context.CancelFunc),
+		gates:           make(map[string]*AccountGate),
 		dmListeners:   make(map[string]context.CancelFunc),
 		autoReplyLast: make(map[string]time.Time),
 	}
@@ -1103,6 +1105,15 @@ func (e *SenderEngine) doDiscordREST(accountID string, req *http.Request) (*http
 		}
 	}
 	return resp, err
+}
+
+func (e *SenderEngine) StopCampaign(campaignID string) {
+	e.locksMu.Lock()
+	cancel, ok := e.campaignCancels[campaignID]
+	e.locksMu.Unlock()
+	if ok && cancel != nil {
+		cancel()
+	}
 }
 
 func (e *SenderEngine) getGate(accountID string) *AccountGate {
@@ -1261,6 +1272,9 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	}
 
 	if typingSim {
+		if ctx.Err() != nil {
+			return SendResult{OK: false, Error: "cancelled"}
+		}
 		tReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/typing", discordAPIBase, cleanCh), nil)
 		applyDiscordHeaders(tReq, token)
 		if tResp, err := e.doDiscordREST(accountID, tReq); err == nil {
@@ -1272,6 +1286,10 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 		case <-ctx.Done():
 			return SendResult{OK: false, Error: "cancelled"}
 		}
+	}
+
+	if ctx.Err() != nil {
+		return SendResult{OK: false, Error: "cancelled"}
 	}
 
 	payload, _ := json.Marshal(map[string]any{
@@ -1995,17 +2013,25 @@ func (e *SenderEngine) Tick(ctx context.Context) {
 }
 
 func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
+	campCtx, cancel := context.WithCancel(ctx)
 	e.locksMu.Lock()
 	if e.active[campaignID] {
 		e.locksMu.Unlock()
+		cancel()
 		return
 	}
 	e.active[campaignID] = true
+	if e.campaignCancels == nil {
+		e.campaignCancels = make(map[string]context.CancelFunc)
+	}
+	e.campaignCancels[campaignID] = cancel
 	e.locksMu.Unlock()
 
 	defer func() {
+		cancel()
 		e.locksMu.Lock()
 		delete(e.active, campaignID)
+		delete(e.campaignCancels, campaignID)
 		e.locksMu.Unlock()
 	}()
 
@@ -2052,6 +2078,17 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 	})
 
 	if camp == nil || camp.Status != "running" {
+		return
+	}
+	if owner == nil || owner.Revoked || isUserExpired(*owner) {
+		_ = e.store.Update(func(db *Database) {
+			for i := range db.Campaigns {
+				if db.Campaigns[i].ID == campaignID {
+					db.Campaigns[i].Status = "paused"
+					db.Campaigns[i].NextRunAt = nil
+				}
+			}
+		})
 		return
 	}
 	if owner != nil && owner.DailyLimit > 0 && todaySent >= owner.DailyLimit {
@@ -2165,7 +2202,10 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 
 		sentAnyChannel = true
 		chContent := expandSpintax(msgs[(msgIdx+idx)%len(msgs)])
-		res := e.sendChannelMessage(ctx, acc.ID, token, channelID, chContent, camp.TypingSimulation)
+		res := e.sendChannelMessage(campCtx, acc.ID, token, channelID, chContent, camp.TypingSimulation)
+		if campCtx.Err() != nil || res.Error == "cancelled" {
+			break
+		}
 		ts := time.Now().UTC().Format(time.RFC3339Nano)
 
 		_ = e.store.Update(func(db *Database) {
@@ -4753,6 +4793,9 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			writeError(w, http.StatusNotFound, "Campaign not found.")
 			return
 		}
+		if body.Status != "running" {
+			s.engine.StopCampaign(id)
+		}
 		go func() {
 			s.store.Flush()
 			s.engine.syncDMListeners(s.engine.Context())
@@ -4760,6 +4803,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
 
 	case http.MethodDelete:
+		s.engine.StopCampaign(id)
 		_ = s.store.Update(func(db *Database) {
 			var kept []Campaign
 			for _, c := range db.Campaigns {
@@ -4796,6 +4840,7 @@ func (s *Server) handleBulkCampaignStatus(w http.ResponseWriter, r *http.Request
 	}
 	updatedCount := 0
 	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	var stoppedIDs []string
 	_ = s.store.Update(func(db *Database) {
 		for i := range db.Campaigns {
 			if db.Campaigns[i].UserID != user.ID {
@@ -4807,10 +4852,14 @@ func (s *Server) handleBulkCampaignStatus(w http.ResponseWriter, r *http.Request
 				db.Campaigns[i].NextRunAt = &nowStr
 			} else {
 				db.Campaigns[i].NextRunAt = nil
+				stoppedIDs = append(stoppedIDs, db.Campaigns[i].ID)
 			}
 			updatedCount++
 		}
 	})
+	for _, cid := range stoppedIDs {
+		s.engine.StopCampaign(cid)
+	}
 	go func() {
 		s.store.Flush()
 		s.engine.syncDMListeners(s.engine.Context())
