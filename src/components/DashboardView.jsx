@@ -1912,9 +1912,20 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
             setShowCreateCampaign(false);
             setEditingCampaign(null);
           }}
-          onCreated={() => {
-            loadAll();
-            showToast(editingCampaign ? 'Campaign updated' : 'Campaign created & started');
+          onCreated={(saved) => {
+            const wasEdit = Boolean(editingCampaign);
+            loadEpochRef.current += 1;
+            lastMutationAtRef.current = Date.now();
+            if (saved?.id) {
+              setCampaigns((prev) => {
+                const exists = prev.some((c) => c.id === saved.id);
+                return exists
+                  ? prev.map((c) => (c.id === saved.id ? saved : c))
+                  : [saved, ...prev];
+              });
+            }
+            loadAll(false);
+            showToast(wasEdit ? 'Campaign updated' : 'Campaign created & started');
           }}
         />
       )}

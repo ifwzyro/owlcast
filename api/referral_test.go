@@ -418,3 +418,80 @@ func TestAdminProxiesAndFunnelStats(t *testing.T) {
 		t.Fatalf("expected 200 removing proxy, got %d (%s)", rRem.Code, rRem.Body.String())
 	}
 }
+
+func TestEditCampaignUpdatesMessages(t *testing.T) {
+	tmp := t.TempDir()
+	cryptoMgr, err := NewCryptoManager(tmp)
+	if err != nil {
+		t.Fatalf("NewCryptoManager: %v", err)
+	}
+	store := &Store{
+		dbPath: filepath.Join(tmp, "db.json"),
+	}
+	now := time.Now().UTC()
+	u := User{
+		ID:        "user-edit-1",
+		Email:     "edit@example.com",
+		Name:      "Editor",
+		Role:      "user",
+		Plan:      "TRIAL",
+		ExpiresAt: now.Add(7 * 24 * time.Hour).Format(time.RFC3339),
+		CreatedAt: now.Format(time.RFC3339),
+	}
+	camp := Campaign{
+		ID:             "camp-edit-1",
+		UserID:         u.ID,
+		AccountID:      "acc-1",
+		Name:           "Trade Walls",
+		DeliveryMode:   "message",
+		ContentMode:    "rotation",
+		Messages:       []string{"OLD TEXT 1", "OLD TEXT 2"},
+		MessageCursor:  1,
+		DelayValue:     40,
+		DelayUnit:      "seconds",
+		TargetChannels: []string{"123456789012345678"},
+		Status:         "running",
+		CreatedAt:      now.Format(time.RFC3339),
+	}
+	if err := store.Update(func(db *Database) {
+		db.Users = []User{u}
+		db.Campaigns = []Campaign{camp}
+	}); err != nil {
+		t.Fatalf("seed db: %v", err)
+	}
+
+	srv := &Server{
+		store:         store,
+		crypto:        cryptoMgr,
+		engine:        NewSenderEngine(store, cryptoMgr),
+		globalLimiter: NewRateLimiter(1000, 1000),
+		authLimiter:   NewRateLimiter(1000, 1000),
+	}
+	h := srv.Router(false)
+	tok, _ := cryptoMgr.SignToken(u.ID, "127.0.0.1", 24*time.Hour)
+
+	rPut := doReq(h, http.MethodPut, "/api/campaigns/camp-edit-1", tok, map[string]any{
+		"name":           "Trade Walls",
+		"accountId":      "acc-1",
+		"deliveryMode":   "message",
+		"contentMode":    "rotation",
+		"messages":       []string{"NEW TEXT A"},
+		"delayValue":     40,
+		"delayUnit":      "seconds",
+		"targetChannels": []string{"123456789012345678"},
+	})
+	if rPut.Code != http.StatusOK {
+		t.Fatalf("expected 200 on PUT /api/campaigns/camp-edit-1, got %d (%s)", rPut.Code, rPut.Body.String())
+	}
+
+	var putRes struct {
+		Campaign Campaign `json:"campaign"`
+	}
+	_ = json.Unmarshal(rPut.Body.Bytes(), &putRes)
+	if len(putRes.Campaign.Messages) != 1 || putRes.Campaign.Messages[0] != "NEW TEXT A" {
+		t.Fatalf("expected updated messages [NEW TEXT A], got %+v", putRes.Campaign.Messages)
+	}
+	if putRes.Campaign.MessageCursor != 0 {
+		t.Fatalf("expected MessageCursor reset to 0, got %d", putRes.Campaign.MessageCursor)
+	}
+}

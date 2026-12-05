@@ -596,9 +596,7 @@ func NewStore(dataDir string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) writeNeonRaw(raw []byte) error {
-	s.neonMu.Lock()
-	defer s.neonMu.Unlock()
+func (s *Store) writeNeonRawLocked(raw []byte) error {
 	var err error
 	for attempt := 0; attempt < 2; attempt++ {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -617,15 +615,23 @@ func (s *Store) writeNeonRaw(raw []byte) error {
 	return err
 }
 
+func (s *Store) writeNeonRaw(raw []byte) error {
+	s.neonMu.Lock()
+	defer s.neonMu.Unlock()
+	return s.writeNeonRawLocked(raw)
+}
+
 func (s *Store) Flush() {
 	if s.pg == nil {
 		return
 	}
+	s.neonMu.Lock()
+	defer s.neonMu.Unlock()
 	s.mu.RLock()
 	raw, err := json.Marshal(s.cached)
 	s.mu.RUnlock()
 	if err == nil {
-		_ = s.writeNeonRaw(raw)
+		_ = s.writeNeonRawLocked(raw)
 	}
 }
 
@@ -4663,7 +4669,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			delayVal = 1
 		}
 		var updated *Campaign
-		_ = s.store.Update(func(db *Database) {
+		if err := s.store.Update(func(db *Database) {
 			for i := range db.Campaigns {
 				if db.Campaigns[i].ID == id && db.Campaigns[i].UserID == user.ID {
 					db.Campaigns[i].Name = strings.TrimSpace(body.Name)
@@ -4677,6 +4683,7 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 						db.Campaigns[i].ContentMode = body.ContentMode
 					}
 					db.Campaigns[i].Messages = cleanMsgs
+					db.Campaigns[i].MessageCursor = 0
 					db.Campaigns[i].DelayValue = delayVal
 					if body.DelayUnit != "" {
 						db.Campaigns[i].DelayUnit = body.DelayUnit
@@ -4697,15 +4704,15 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 					break
 				}
 			}
-		})
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "Failed to save campaign changes.")
+			return
+		}
 		if updated == nil {
 			writeError(w, http.StatusNotFound, "Campaign not found.")
 			return
 		}
-		go func() {
-			s.store.Flush()
-			s.engine.syncDMListeners(s.engine.Context())
-		}()
+		go s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusOK, map[string]any{"campaign": updated})
 	case http.MethodPatch:
 		var body struct {
