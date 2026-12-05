@@ -1922,7 +1922,8 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			"Style & intelligence rules:\n"+
 			"- Use the campaign/trade context above so you know EXACTLY what items, offers, servers, or promos they are messaging about.\n"+
 			"- Language matching: Automatically detect the language and style (including Hinglish, Spanish, Arabic, Tagalog, French, etc.) of the user's latest message and reply naturally in that exact same language.\n"+
-			"- Keep replies short (1-2 casual sentences, natural Discord texting).\n"+
+			"- Keep replies short (1-2 casual sentences, natural Discord texting). Use casual emojis (😂, 😭, 💀, 🔥, 👀, 🤝) naturally when it fits the vibe.\n"+
+			"- GIFs: When a funny or hyped reaction GIF fits naturally (e.g. laughing at a joke, shocked, greeting, celebrating a deal), you may optionally add [GIF: short 2-word search] at the very end (for example [GIF: speed laugh] or [GIF: cat nod]). Only use it occasionally, not on every message.\n"+
 			"- If they joke, tease, or send memes/banter, laugh it off or joke back naturally while keeping the vibe friendly.\n"+
 			"- Use recent chat history so you never repeat yourself or ask something already answered.\n"+
 			"- Keep the conversation moving naturally until the owner steps in.\n"+
@@ -1947,11 +1948,11 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 		reqBody, _ := json.Marshal(map[string]any{
 			"model":       ep.Model,
 			"messages":    messages,
-			"max_tokens":  140,
+			"max_tokens":  260,
 			"temperature": 0.85,
 		})
 		endpointURL := strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/chat/completions") + "/chat/completions"
-		aiCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		aiCtx, cancel := context.WithTimeout(ctx, 14*time.Second)
 		req, err := http.NewRequestWithContext(aiCtx, http.MethodPost, endpointURL, bytes.NewReader(reqBody))
 		if err != nil {
 			cancel()
@@ -1986,19 +1987,39 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			continue
 		}
 		var out struct {
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
 			Choices []struct {
 				Message struct {
 					Content string `json:"content"`
 				} `json:"message"`
+				Text string `json:"text"`
 			} `json:"choices"`
 		}
-		if err := json.Unmarshal(bodyBytes, &out); err != nil || len(out.Choices) == 0 {
-			lastErr = errors.New("invalid AI response")
+		if err := json.Unmarshal(bodyBytes, &out); err != nil {
+			lastErr = fmt.Errorf("invalid AI JSON (%s): %v", ep.Model, err)
+			continue
+		}
+		if out.Error != nil && out.Error.Message != "" {
+			lastErr = fmt.Errorf("AI error (%s): %s", ep.Model, out.Error.Message)
+			continue
+		}
+		if len(out.Choices) == 0 {
+			lastErr = fmt.Errorf("no AI choices (%s)", ep.Model)
 			continue
 		}
 		reply := strings.TrimSpace(out.Choices[0].Message.Content)
 		if reply == "" {
-			lastErr = errors.New("empty AI reply")
+			reply = strings.TrimSpace(out.Choices[0].Text)
+		}
+		if idxStart := strings.Index(reply, "<think>"); idxStart >= 0 {
+			if idxEnd := strings.Index(reply[idxStart:], "</think>"); idxEnd >= 0 {
+				reply = strings.TrimSpace(reply[:idxStart] + reply[idxStart+idxEnd+8:])
+			}
+		}
+		if reply == "" {
+			lastErr = fmt.Errorf("empty AI reply (%s)", ep.Model)
 			continue
 		}
 		if len(reply) > 1900 {
@@ -2010,6 +2031,54 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 		return "", lastErr
 	}
 	return "", errors.New("all AI providers failed")
+}
+
+var gifTagRegex = regexp.MustCompile(`(?i)\[GIF:\s*([^\]]+)\]`)
+
+func extractGIFTag(reply string) (string, string) {
+	m := gifTagRegex.FindStringSubmatch(reply)
+	if len(m) < 2 {
+		return strings.TrimSpace(reply), ""
+	}
+	query := strings.TrimSpace(m[1])
+	clean := strings.TrimSpace(gifTagRegex.ReplaceAllString(reply, ""))
+	return clean, query
+}
+
+func (e *SenderEngine) searchDiscordGIF(ctx context.Context, accountID, token, query string) string {
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return ""
+	}
+	gCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	u := fmt.Sprintf("%s/gifs/search?q=%s&media_format=gif&provider=tenor&locale=en-US&limit=5", discordAPIBase, url.QueryEscape(q))
+	req, err := http.NewRequestWithContext(gCtx, http.MethodGet, u, nil)
+	if err != nil {
+		return ""
+	}
+	applyDiscordHeaders(req, token)
+	resp, err := e.doDiscordREST(accountID, req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return ""
+	}
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<18))
+	var results []struct {
+		URL string `json:"url"`
+		Src string `json:"src"`
+	}
+	if json.Unmarshal(bodyBytes, &results) != nil || len(results) == 0 {
+		return ""
+	}
+	pick := results[mrand.Intn(len(results))]
+	if strings.TrimSpace(pick.URL) != "" {
+		return strings.TrimSpace(pick.URL)
+	}
+	return strings.TrimSpace(pick.Src)
 }
 
 func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
@@ -2471,17 +2540,46 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 										}
 									}
 								}
-								if strings.TrimSpace(finalReply) == "" {
+								var gifQuery string
+								if usedAI {
+									finalReply, gifQuery = extractGIFTag(finalReply)
+								}
+								var gifURL string
+								if gifQuery != "" {
+									gifURL = e.searchDiscordGIF(ctx, accountID, token, gifQuery)
+								}
+								if strings.TrimSpace(finalReply) == "" && gifURL == "" {
 									return
 								}
 
-								res := e.sendChannelMessage(ctx, accountID, token, chID, finalReply, true)
-								if res.OK {
-									if res.MessageID != "" {
+								var res SendResult
+								if strings.TrimSpace(finalReply) != "" {
+									res = e.sendChannelMessage(ctx, accountID, token, chID, finalReply, true)
+									if res.OK && res.MessageID != "" {
 										e.autoReplyMu.Lock()
 										e.selfSentMsgIDs[res.MessageID] = time.Now()
 										e.autoReplyMu.Unlock()
 									}
+								}
+								if gifURL != "" && (strings.TrimSpace(finalReply) == "" || res.OK) {
+									if strings.TrimSpace(finalReply) != "" {
+										select {
+										case <-time.After(450 * time.Millisecond):
+										case <-ctx.Done():
+											return
+										}
+									}
+									gifRes := e.sendChannelMessage(ctx, accountID, token, chID, gifURL, strings.TrimSpace(finalReply) == "")
+									if gifRes.OK && gifRes.MessageID != "" {
+										e.autoReplyMu.Lock()
+										e.selfSentMsgIDs[gifRes.MessageID] = time.Now()
+										e.autoReplyMu.Unlock()
+									}
+									if strings.TrimSpace(finalReply) == "" {
+										res = gifRes
+									}
+								}
+								if res.OK {
 									detail := fmt.Sprintf("Auto-replied DM from @%s", authorName)
 									if usedAI {
 										detail = fmt.Sprintf("AI replied to @%s", authorName)
