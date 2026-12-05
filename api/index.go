@@ -1941,6 +1941,9 @@ func resolveAIEndpoints(store *Store) []aiEndpoint {
 	if strings.TrimSpace(os.Getenv("OPENROUTER_MODEL")) != "" && strings.TrimSpace(os.Getenv("OPENROUTER_MODEL")) != "openrouter/free" {
 		appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "", "")
 	}
+	// Retry openrouter/free once more in case the router picked a thinking model that returned empty content
+	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "", "")
+	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "google/gemma-3-27b-it:free", "", "")
 	appendGroup(os.Getenv("GEMINI_API_KEY"), dbCfg.GeminiKeys, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "GEMINI_MODEL", dbCfg.GeminiModel)
 	if strings.TrimSpace(os.Getenv("GEMINI_MODEL")) == "" && dbCfg.GeminiModel == "" {
 		appendGroup(os.Getenv("GEMINI_API_KEY"), dbCfg.GeminiKeys, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "", "")
@@ -2164,12 +2167,10 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			return "", ctx.Err()
 		}
 		reqBody, _ := json.Marshal(map[string]any{
-			"model":             ep.Model,
-			"messages":          messages,
-			"max_tokens":        320,
-			"temperature":       0.9,
-			"frequency_penalty": 0.4,
-			"presence_penalty":  0.3,
+			"model":       ep.Model,
+			"messages":    messages,
+			"max_tokens":  500,
+			"temperature": 0.9,
 		})
 		endpointURL := strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/chat/completions") + "/chat/completions"
 		aiCtx, cancel := context.WithTimeout(ctx, 14*time.Second)
