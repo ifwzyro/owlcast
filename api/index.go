@@ -1003,6 +1003,7 @@ type SenderEngine struct {
 	aiSendingCount   map[string]int
 	aiLastAutoSent   map[string]time.Time
 	aiTurns          map[string]aiTurnState
+	aiAccountHourly  map[string][]time.Time
 	selfSentMsgIDs   map[string]time.Time
 	bfCacheMu        sync.RWMutex
 	bfCache          map[string]bfValueEntry
@@ -1033,6 +1034,7 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		aiSendingCount:   make(map[string]int),
 		aiLastAutoSent:   make(map[string]time.Time),
 		aiTurns:          make(map[string]aiTurnState),
+		aiAccountHourly:  make(map[string][]time.Time),
 		selfSentMsgIDs:   make(map[string]time.Time),
 		bfCache:          make(map[string]bfValueEntry),
 	}
@@ -2148,6 +2150,7 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 			"8. Natural Human Texting & Multi-Bubble Split: Keep replies short (1–2 punchy sentences), lowercase/casual punctuation, natural slang (son, gng, bro nah, rn, ngl, fr, tbh, wsp, bet, lowkey), and expressive emojis (😭, 💀, 🥀, 😂, 🔥, 👀, 🤝). You can occasionally split a thought into 2 short Discord messages using ' || ' (e.g. 'bro nah 💀 || u got any adds for that?'). Never wrap your reply in quotes or bullet lists.\n"+
 			"9. Discord Emoji Reactions & GIFs: You can react directly to their message with [REACT: 💀] (or 😭, 🔥, 👀, 🤝) at the end when fitting. Only when a reaction GIF genuinely fits the joke/moment (not on every message), append one of these exact tags at the end: [GIF: speed laugh], [GIF: side eye], [GIF: let him cook], [GIF: cat shocked], [GIF: cat nod], [GIF: crying laugh], or a super specific 2-word meme search.\n"+
 			"10. Ready-to-Deal Owner Ping: If the buyer is genuinely ready to trade/pay right now or urgently needs the owner, append [PING_OWNER] at the very end (hidden from user) and tell them you're hopping on in a sec.\n"+
+			"11. Account Safety: NEVER use slurs, hate speech, threats, or send unsolicited links—keep banter clean so the account stays 100%% safe.\n"+
 			"Your Discord identity: %s\n"+
 			"Owner custom instructions: %s\n"+
 			"Chatting with: @%s",
@@ -2370,7 +2373,7 @@ func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
 			accMap[a.ID] = a
 			hasStatic := strings.TrimSpace(a.AutoReplyMessage) != ""
 			hasAI := a.AutoReplyMode == "ai" && (strings.TrimSpace(a.AutoReplyAIPrompt) != "" || hasStatic)
-			if a.AutoReplyEnabled && (hasStatic || hasAI) {
+			if a.Status != "invalid" && a.AutoReplyEnabled && (hasStatic || hasAI) {
 				if owner, ok := userMap[a.UserID]; ok && isPremiumUser(owner) && !owner.Revoked {
 					needed[a.ID] = a
 				}
@@ -2378,7 +2381,7 @@ func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
 		}
 		for _, c := range db.Campaigns {
 			if c.Status == "running" && strings.TrimSpace(c.DMWebhookURL) != "" {
-				if acc, ok := accMap[c.AccountID]; ok {
+				if acc, ok := accMap[c.AccountID]; ok && acc.Status != "invalid" {
 					needed[acc.ID] = acc
 				}
 			}
@@ -2436,9 +2439,8 @@ func (e *SenderEngine) runDMGateway(ctx context.Context, accountID, token, selfI
 		if ctx.Err() != nil {
 			return
 		}
-		fatal, err := e.connectGatewayOnce(ctx, accountID, token, selfID)
+		fatal, _ := e.connectGatewayOnce(ctx, accountID, token, selfID)
 		if fatal {
-			log.Printf("DM gateway stopped (fatal close) for account %s: %v", accountID, err)
 			_ = e.store.Update(func(db *Database) {
 				for i := range db.Accounts {
 					if db.Accounts[i].ID == accountID {
@@ -2768,10 +2770,24 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 									st.Turns = 0
 								}
 								if st.Turns < cfg.MaxTurns && (st.LastAt.IsZero() || time.Since(st.LastAt) >= 4*time.Second) {
-									st.Turns++
-									st.LastAt = time.Now()
-									e.aiTurns[chanKey] = st
-									shouldReply = true
+									// Account-level DM flood guard: max 30 AI replies/hour across all DMs
+									cutoff := time.Now().Add(-1 * time.Hour)
+									var recent []time.Time
+									for _, ts := range e.aiAccountHourly[accountID] {
+										if ts.After(cutoff) {
+											recent = append(recent, ts)
+										}
+									}
+									if len(recent) < 30 {
+										recent = append(recent, time.Now())
+										e.aiAccountHourly[accountID] = recent
+										st.Turns++
+										st.LastAt = time.Now()
+										e.aiTurns[chanKey] = st
+										shouldReply = true
+									} else {
+										e.aiAccountHourly[accountID] = recent
+									}
 								}
 							}
 						} else {
@@ -2906,6 +2922,38 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 										e.autoReplyMu.Unlock()
 									}
 									if !r.OK {
+										if r.Fatal {
+											_ = e.store.Update(func(db *Database) {
+												var ownerID string
+												for i := range db.Accounts {
+													if db.Accounts[i].ID == accountID {
+														db.Accounts[i].AutoReplyEnabled = false
+														if strings.Contains(r.Error, "401") {
+															db.Accounts[i].Status = "invalid"
+														}
+														ownerID = db.Accounts[i].UserID
+														break
+													}
+												}
+												if ownerID != "" {
+													db.Logs = append([]ActivityLog{{
+														ID:              NewID(),
+														UserID:          ownerID,
+														CampaignID:      accountID,
+														CampaignName:    "DM Auto-Responder",
+														ChannelID:       chID,
+														AccountUsername: authorName,
+														Status:          "error",
+														Detail:          "Auto-paused DM Responder to protect account: " + r.Error,
+														Timestamp:       time.Now().UTC().Format(time.RFC3339Nano),
+													}}, db.Logs...)
+													if len(db.Logs) > 250 {
+														db.Logs = db.Logs[:250]
+													}
+												}
+											})
+											go e.syncDMListeners(e.Context())
+										}
 										break
 									}
 								}
