@@ -487,6 +487,18 @@ type Ticket struct {
 	UpdatedAt       string          `json:"updatedAt"`
 }
 
+type AIConfig struct {
+	GroqKeys        string `json:"groqKeys,omitempty"`
+	GroqModel       string `json:"groqModel,omitempty"`
+	OpenRouterKeys  string `json:"openRouterKeys,omitempty"`
+	OpenRouterModel string `json:"openRouterModel,omitempty"`
+	GeminiKeys      string `json:"geminiKeys,omitempty"`
+	GeminiModel     string `json:"geminiModel,omitempty"`
+	AIKeys          string `json:"aiKeys,omitempty"`
+	AIBase          string `json:"aiBase,omitempty"`
+	AIModel         string `json:"aiModel,omitempty"`
+}
+
 type Database struct {
 	Users              []User           `json:"users"`
 	Accounts           []DiscordAccount `json:"accounts"`
@@ -497,6 +509,7 @@ type Database struct {
 	ReferralMaxCount   int              `json:"referralMaxCount,omitempty"`
 	Proxies            []string         `json:"proxies,omitempty"`
 	ProxiesInitialized bool             `json:"proxiesInitialized,omitempty"`
+	AIConfig           AIConfig         `json:"aiConfig,omitempty"`
 }
 
 func getReferralConfig(db Database) (int, int) {
@@ -1804,14 +1817,31 @@ func splitEnvKeys(raw string) []string {
 	return keys
 }
 
-func resolveAIEndpoints() []aiEndpoint {
+func resolveAIEndpoints(store *Store) []aiEndpoint {
 	var list []aiEndpoint
-	appendGroup := func(keysRaw, base, defaultModel, modelEnv string) {
-		keys := splitEnvKeys(keysRaw)
+	var dbCfg AIConfig
+	if store != nil {
+		store.Read(func(db Database) {
+			dbCfg = db.AIConfig
+		})
+	}
+	appendGroup := func(keysRaw, dbKeysRaw, base, defaultModel, modelEnv, dbModel string) {
+		combined := strings.TrimSpace(keysRaw)
+		if strings.TrimSpace(dbKeysRaw) != "" {
+			if combined != "" {
+				combined += "," + strings.TrimSpace(dbKeysRaw)
+			} else {
+				combined = strings.TrimSpace(dbKeysRaw)
+			}
+		}
+		keys := splitEnvKeys(combined)
 		if len(keys) == 0 {
 			return
 		}
 		m := strings.TrimSpace(os.Getenv(modelEnv))
+		if m == "" {
+			m = strings.TrimSpace(dbModel)
+		}
 		if m == "" {
 			m = defaultModel
 		}
@@ -1822,21 +1852,24 @@ func resolveAIEndpoints() []aiEndpoint {
 	}
 
 	// Priority order: Groq (fastest) -> OpenRouter -> Gemini -> Custom AI_API_KEY / OpenAI
-	appendGroup(os.Getenv("GROQ_API_KEY"), "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL")
-	appendGroup(os.Getenv("OPENROUTER_API_KEY"), "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "OPENROUTER_MODEL")
-	appendGroup(os.Getenv("GEMINI_API_KEY"), "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "GEMINI_MODEL")
+	appendGroup(os.Getenv("GROQ_API_KEY"), dbCfg.GroqKeys, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL", dbCfg.GroqModel)
+	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "OPENROUTER_MODEL", dbCfg.OpenRouterModel)
+	appendGroup(os.Getenv("GEMINI_API_KEY"), dbCfg.GeminiKeys, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "GEMINI_MODEL", dbCfg.GeminiModel)
 
 	customBase := strings.TrimSpace(os.Getenv("AI_API_BASE"))
 	if customBase == "" {
+		customBase = strings.TrimSpace(dbCfg.AIBase)
+	}
+	if customBase == "" {
 		customBase = "https://api.openai.com/v1"
 	}
-	appendGroup(os.Getenv("AI_API_KEY"), customBase, "gpt-4o-mini", "AI_MODEL")
-	appendGroup(os.Getenv("OPENAI_API_KEY"), "https://api.openai.com/v1", "gpt-4o-mini", "AI_MODEL")
+	appendGroup(os.Getenv("AI_API_KEY"), dbCfg.AIKeys, customBase, "gpt-4o-mini", "AI_MODEL", dbCfg.AIModel)
+	appendGroup(os.Getenv("OPENAI_API_KEY"), "", "https://api.openai.com/v1", "gpt-4o-mini", "AI_MODEL", "")
 	return list
 }
 
 func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig, buyerName string, history []aiChatMessage, latestMsg string) (string, error) {
-	endpoints := resolveAIEndpoints()
+	endpoints := resolveAIEndpoints(e.store)
 	if len(endpoints) == 0 {
 		return "", errors.New("no AI API keys configured")
 	}
@@ -2353,8 +2386,37 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 									if aiText, aiErr := e.generateAIReply(ctx, cfg, authorName, history, latestContent); aiErr == nil && aiText != "" {
 										finalReply = aiText
 										usedAI = true
-									} else if finalReply == "" {
-										return
+									} else {
+										log.Printf("DM AI reply failed for @%s: %v", authorName, aiErr)
+										if finalReply == "" {
+											_ = e.store.Update(func(db *Database) {
+												var ownerID string
+												for _, a := range db.Accounts {
+													if a.ID == accountID {
+														ownerID = a.UserID
+														break
+													}
+												}
+												if ownerID == "" {
+													return
+												}
+												db.Logs = append([]ActivityLog{{
+													ID:              NewID(),
+													UserID:          ownerID,
+													CampaignID:      accountID,
+													CampaignName:    "DM Auto-Responder",
+													ChannelID:       chID,
+													AccountUsername: authorName,
+													Status:          "error",
+													Detail:          fmt.Sprintf("AI reply failed: %v", aiErr),
+													Timestamp:       time.Now().UTC().Format(time.RFC3339Nano),
+												}}, db.Logs...)
+												if len(db.Logs) > 250 {
+													db.Logs = db.Logs[:250]
+												}
+											})
+											return
+										}
 									}
 								}
 								if strings.TrimSpace(finalReply) == "" {
@@ -3033,7 +3095,36 @@ func GzipMiddleware(next http.Handler) http.Handler {
 	})
 }
 
+func loadDotEnvFile(path string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		ln := strings.TrimSpace(line)
+		if ln == "" || strings.HasPrefix(ln, "#") {
+			continue
+		}
+		if strings.HasPrefix(ln, "export ") {
+			ln = strings.TrimSpace(strings.TrimPrefix(ln, "export "))
+		}
+		idx := strings.IndexByte(ln, '=')
+		if idx <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(ln[:idx])
+		val := strings.TrimSpace(ln[idx+1:])
+		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+			val = val[1 : len(val)-1]
+		}
+		if key != "" && os.Getenv(key) == "" {
+			_ = os.Setenv(key, val)
+		}
+	}
+}
+
 func NewServer() (*Server, *SenderEngine, error) {
+	loadDotEnvFile(".env")
 	dataDir := DefaultDataDir()
 	cryptoMgr, err := NewCryptoManager(dataDir)
 	if err != nil {
@@ -4687,6 +4778,19 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user 
 			writeError(w, http.StatusNotFound, "Account not found.")
 			return
 		}
+		s.engine.autoReplyMu.Lock()
+		prefix := id + ":"
+		for k := range s.engine.aiOwnerSteppedIn {
+			if strings.HasPrefix(k, prefix) {
+				delete(s.engine.aiOwnerSteppedIn, k)
+			}
+		}
+		for k := range s.engine.aiTurns {
+			if strings.HasPrefix(k, prefix) {
+				delete(s.engine.aiTurns, k)
+			}
+		}
+		s.engine.autoReplyMu.Unlock()
 		s.store.Flush()
 		s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusOK, map[string]any{"account": updated})
@@ -5260,6 +5364,19 @@ func (s *Server) handleCampaignByID(w http.ResponseWriter, r *http.Request, user
 			}
 			db.Campaigns = kept
 		})
+		s.engine.autoReplyMu.Lock()
+		prefix := id + ":"
+		for k := range s.engine.aiOwnerSteppedIn {
+			if strings.HasPrefix(k, prefix) {
+				delete(s.engine.aiOwnerSteppedIn, k)
+			}
+		}
+		for k := range s.engine.aiTurns {
+			if strings.HasPrefix(k, prefix) {
+				delete(s.engine.aiTurns, k)
+			}
+		}
+		s.engine.autoReplyMu.Unlock()
 		s.store.Flush()
 		s.engine.syncDMListeners(s.engine.Context())
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
