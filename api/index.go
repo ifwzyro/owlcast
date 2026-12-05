@@ -1144,9 +1144,9 @@ func (e *SenderEngine) CheckProxies(ctx context.Context) ProxyHealthSummary {
 
 func (e *SenderEngine) pickProxyForAccount(accountID string, skipIdx int) (*http.Client, int) {
 	e.proxyMu.RLock()
+	defer e.proxyMu.RUnlock()
 	clients := e.proxyClients
 	cooldowns := e.proxyCooldowns
-	e.proxyMu.RUnlock()
 	if len(clients) == 0 {
 		return e.httpClient, -1
 	}
@@ -2426,6 +2426,11 @@ func (e *SenderEngine) postWebhookMessage(ctx context.Context, webhookURL, conte
 }
 
 func (e *SenderEngine) runDMGateway(ctx context.Context, accountID, token, selfID string) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("runDMGateway recovered panic for %s: %v", accountID, r)
+		}
+	}()
 	backoff := 15 * time.Second
 	for {
 		if ctx.Err() != nil {
@@ -2434,6 +2439,14 @@ func (e *SenderEngine) runDMGateway(ctx context.Context, accountID, token, selfI
 		fatal, err := e.connectGatewayOnce(ctx, accountID, token, selfID)
 		if fatal {
 			log.Printf("DM gateway stopped (fatal close) for account %s: %v", accountID, err)
+			_ = e.store.Update(func(db *Database) {
+				for i := range db.Accounts {
+					if db.Accounts[i].ID == accountID {
+						db.Accounts[i].Status = "invalid"
+						break
+					}
+				}
+			})
 			return
 		}
 		select {
@@ -3007,6 +3020,9 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 	e.locksMu.Unlock()
 
 	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("processCampaign recovered panic for %s: %v", campaignID, r)
+		}
 		cancel()
 		e.locksMu.Lock()
 		delete(e.active, campaignID)
@@ -3160,7 +3176,12 @@ func (e *SenderEngine) processCampaign(ctx context.Context, campaignID string) {
 			for _, c := range db.Campaigns {
 				if c.ID == campaignID && c.Status == "running" {
 					stillRunning = true
-					chMap = c.ChannelNextRun
+					if len(c.ChannelNextRun) > 0 {
+						chMap = make(map[string]string, len(c.ChannelNextRun))
+						for k, v := range c.ChannelNextRun {
+							chMap[k] = v
+						}
+					}
 					break
 				}
 			}
