@@ -772,7 +772,7 @@ type AccountGate struct {
 	nextAllowedAt      time.Time
 	channelNextAllowed map[string]time.Time
 	channelSlowmode    map[string]time.Duration
-	channelFetched     map[string]bool
+	channelFetchedAt   map[string]time.Time
 }
 
 var defaultRESTProxies = []string{
@@ -940,6 +940,7 @@ type SenderEngine struct {
 	proxyMu         sync.RWMutex
 	proxyEntries    []string
 	proxyClients    []*http.Client
+	proxyCooldowns  map[int]time.Time
 	lastProxyHealth *ProxyHealthSummary
 
 	locksMu         sync.Mutex
@@ -966,8 +967,9 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
-		proxyEntries:  entries,
-		proxyClients:  proxyClients,
+		proxyEntries:    entries,
+		proxyClients:    proxyClients,
+		proxyCooldowns:  make(map[int]time.Time),
 		active:          make(map[string]bool),
 		campaignCancels: make(map[string]context.CancelFunc),
 		gates:           make(map[string]*AccountGate),
@@ -981,6 +983,7 @@ func (e *SenderEngine) ReloadProxies(rawList []string) {
 	e.proxyMu.Lock()
 	e.proxyEntries = entries
 	e.proxyClients = clients
+	e.proxyCooldowns = make(map[int]time.Time)
 	e.lastProxyHealth = nil
 	e.proxyMu.Unlock()
 }
@@ -1079,25 +1082,77 @@ func (e *SenderEngine) CheckProxies(ctx context.Context) ProxyHealthSummary {
 	return summary
 }
 
-func (e *SenderEngine) restClientForAccount(accountID string) *http.Client {
+func (e *SenderEngine) pickProxyForAccount(accountID string, skipIdx int) (*http.Client, int) {
 	e.proxyMu.RLock()
 	clients := e.proxyClients
+	cooldowns := e.proxyCooldowns
 	e.proxyMu.RUnlock()
-	if len(clients) == 0 || accountID == "" {
-		return e.httpClient
+	if len(clients) == 0 {
+		return e.httpClient, -1
 	}
-	var h uint32 = 2166136261
-	for i := 0; i < len(accountID); i++ {
-		h ^= uint32(accountID[i])
-		h *= 16777619
+	startIdx := 0
+	if accountID != "" {
+		var h uint32 = 2166136261
+		for i := 0; i < len(accountID); i++ {
+			h ^= uint32(accountID[i])
+			h *= 16777619
+		}
+		startIdx = int(h) % len(clients)
 	}
-	return clients[int(h)%len(clients)]
+	now := time.Now()
+	for off := 0; off < len(clients); off++ {
+		idx := (startIdx + off) % len(clients)
+		if idx == skipIdx {
+			continue
+		}
+		if until, ok := cooldowns[idx]; ok && now.Before(until) {
+			continue
+		}
+		return clients[idx], idx
+	}
+	// All proxies are on cooldown — pick next different proxy or sticky proxy.
+	if skipIdx >= 0 && len(clients) > 1 {
+		idx := (skipIdx + 1) % len(clients)
+		return clients[idx], idx
+	}
+	return clients[startIdx], startIdx
+}
+
+func (e *SenderEngine) markProxyCooldown(idx int, d time.Duration) {
+	if idx < 0 {
+		return
+	}
+	e.proxyMu.Lock()
+	if e.proxyCooldowns == nil {
+		e.proxyCooldowns = make(map[int]time.Time)
+	}
+	e.proxyCooldowns[idx] = time.Now().Add(d)
+	e.proxyMu.Unlock()
 }
 
 func (e *SenderEngine) doDiscordREST(accountID string, req *http.Request) (*http.Response, error) {
-	client := e.restClientForAccount(accountID)
+	client, idx := e.pickProxyForAccount(accountID, -1)
 	resp, err := client.Do(req)
-	if err != nil && client != e.httpClient && req.GetBody != nil {
+	shouldRotate := err != nil || (resp != nil && (resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500))
+	if shouldRotate && idx >= 0 && req.GetBody != nil && req.Context().Err() == nil {
+		cooldown := 25 * time.Second
+		if resp != nil && resp.StatusCode == http.StatusTooManyRequests {
+			cooldown = 45 * time.Second
+		}
+		e.markProxyCooldown(idx, cooldown)
+		nextClient, nextIdx := e.pickProxyForAccount(accountID, idx)
+		if nextIdx != idx {
+			if body, bErr := req.GetBody(); bErr == nil {
+				if resp != nil {
+					_ = resp.Body.Close()
+				}
+				cloned := req.Clone(req.Context())
+				cloned.Body = body
+				return nextClient.Do(cloned)
+			}
+		}
+	}
+	if err != nil && client != e.httpClient && req.GetBody != nil && req.Context().Err() == nil {
 		if body, bErr := req.GetBody(); bErr == nil {
 			cloned := req.Clone(req.Context())
 			cloned.Body = body
@@ -1221,11 +1276,11 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	if gate.channelSlowmode == nil {
 		gate.channelSlowmode = make(map[string]time.Duration)
 	}
-	if gate.channelFetched == nil {
-		gate.channelFetched = make(map[string]bool)
+	if gate.channelFetchedAt == nil {
+		gate.channelFetchedAt = make(map[string]time.Time)
 	}
-	if !gate.channelFetched[cleanCh] {
-		gate.channelFetched[cleanCh] = true
+	if lastFetch, ok := gate.channelFetchedAt[cleanCh]; !ok || time.Since(lastFetch) > 10*time.Minute {
+		gate.channelFetchedAt[cleanCh] = time.Now()
 		cReq, cErr := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/channels/%s", discordAPIBase, cleanCh), nil)
 		if cErr == nil {
 			applyDiscordHeaders(cReq, token)
@@ -1236,7 +1291,7 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 					var chMeta struct {
 						RateLimitPerUser int `json:"rate_limit_per_user"`
 					}
-					if json.Unmarshal(cBody, &chMeta) == nil && chMeta.RateLimitPerUser > 0 {
+					if json.Unmarshal(cBody, &chMeta) == nil {
 						gate.channelSlowmode[cleanCh] = time.Duration(chMeta.RateLimitPerUser) * time.Second
 					}
 				}
@@ -1298,27 +1353,53 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 		"tts":     false,
 		"flags":   0,
 	})
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/messages", discordAPIBase, cleanCh), bytes.NewReader(payload))
-	if err != nil {
-		return SendResult{OK: false, Error: err.Error()}
+	sendOnce := func() (*http.Response, []byte, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/channels/%s/messages", discordAPIBase, cleanCh), bytes.NewReader(payload))
+		if err != nil {
+			return nil, nil, err
+		}
+		applyDiscordHeaders(req, token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := e.doDiscordREST(accountID, req)
+		if err != nil {
+			return nil, nil, err
+		}
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		_ = resp.Body.Close()
+		return resp, bodyBytes, nil
 	}
-	applyDiscordHeaders(req, token)
-	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := e.doDiscordREST(accountID, req)
+	resp, bodyBytes, err := sendOnce()
 	if err != nil {
 		return SendResult{OK: false, Error: fmt.Sprintf("Request failed: %v", err)}
 	}
-	defer resp.Body.Close()
 
-	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// Auto-retry short rate limits (<= 4s) once before reporting rate_limited.
+	if resp.StatusCode == http.StatusTooManyRequests && ctx.Err() == nil {
+		var rlPreview struct {
+			RetryAfter float64 `json:"retry_after"`
+		}
+		_ = json.Unmarshal(bodyBytes, &rlPreview)
+		if rlPreview.RetryAfter > 0 && rlPreview.RetryAfter <= 4.0 {
+			waitDur := time.Duration(rlPreview.RetryAfter*1000+400) * time.Millisecond
+			select {
+			case <-time.After(waitDur):
+				if r2, b2, e2 := sendOnce(); e2 == nil {
+					resp = r2
+					bodyBytes = b2
+				}
+			case <-ctx.Done():
+				return SendResult{OK: false, Error: "cancelled"}
+			}
+		}
+	}
 
 	if rem := resp.Header.Get("X-RateLimit-Remaining"); rem == "0" {
 		if resetAfter, err := strconv.ParseFloat(resp.Header.Get("X-RateLimit-Reset-After"), 64); err == nil && resetAfter > 0 {
-			gate.channelNextAllowed[cleanCh] = time.Now().Add(time.Duration(resetAfter*1000+500) * time.Millisecond)
+			gate.channelNextAllowed[cleanCh] = time.Now().Add(time.Duration(resetAfter*1000+600) * time.Millisecond)
 		}
 	}
-	gate.nextAllowedAt = time.Now().Add(time.Duration(2000+mrand.Intn(1000)) * time.Millisecond)
+	gate.nextAllowedAt = time.Now().Add(time.Duration(2500+mrand.Intn(1300)) * time.Millisecond)
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if learnedSlowmode > 0 {
@@ -1343,6 +1424,7 @@ func (e *SenderEngine) sendChannelMessage(ctx context.Context, accountID, token,
 	_ = json.Unmarshal(bodyBytes, &errBody)
 
 	if resp.StatusCode == http.StatusTooManyRequests {
+		delete(gate.channelFetchedAt, cleanCh)
 		retrySec := errBody.RetryAfter
 		if retrySec <= 0 {
 			if h, err := strconv.ParseFloat(resp.Header.Get("Retry-After"), 64); err == nil {
