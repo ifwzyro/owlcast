@@ -1853,9 +1853,9 @@ func resolveAIEndpoints(store *Store) []aiEndpoint {
 
 	// Priority order: Groq (fastest) -> OpenRouter -> Gemini -> Custom AI_API_KEY / OpenAI
 	appendGroup(os.Getenv("GROQ_API_KEY"), dbCfg.GroqKeys, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL", dbCfg.GroqModel)
-	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "OPENROUTER_MODEL", dbCfg.OpenRouterModel)
-	if os.Getenv("OPENROUTER_MODEL") == "" && dbCfg.OpenRouterModel == "" {
-		appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_MODEL", "")
+	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_MODEL", dbCfg.OpenRouterModel)
+	if strings.TrimSpace(os.Getenv("OPENROUTER_MODEL")) != "" && strings.TrimSpace(os.Getenv("OPENROUTER_MODEL")) != "openrouter/free" {
+		appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "", "")
 	}
 	appendGroup(os.Getenv("GEMINI_API_KEY"), dbCfg.GeminiKeys, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "GEMINI_MODEL", dbCfg.GeminiModel)
 
