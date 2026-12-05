@@ -1001,6 +1001,7 @@ type SenderEngine struct {
 	autoReplyLast    map[string]time.Time
 	aiOwnerSteppedIn map[string]time.Time
 	aiSendingCount   map[string]int
+	aiGenerating     map[string]bool
 	aiLastAutoSent   map[string]time.Time
 	aiTurns          map[string]aiTurnState
 	aiAccountHourly  map[string][]time.Time
@@ -1032,6 +1033,7 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		autoReplyLast:    make(map[string]time.Time),
 		aiOwnerSteppedIn: make(map[string]time.Time),
 		aiSendingCount:   make(map[string]int),
+		aiGenerating:     make(map[string]bool),
 		aiLastAutoSent:   make(map[string]time.Time),
 		aiTurns:          make(map[string]aiTurnState),
 		aiAccountHourly:  make(map[string][]time.Time),
@@ -1709,9 +1711,12 @@ type autoReplyConfig struct {
 }
 
 var discordEmojiTagRegex = regexp.MustCompile(`<a?:([a-zA-Z0-9_]+):\d+>`)
+var discordMentionRegex = regexp.MustCompile(`<@!?\d+>`)
 
 func readableDiscordText(s string) string {
-	return discordEmojiTagRegex.ReplaceAllString(s, ":$1:")
+	out := discordEmojiTagRegex.ReplaceAllString(s, ":$1:")
+	out = discordMentionRegex.ReplaceAllString(out, "")
+	return strings.TrimSpace(out)
 }
 
 type aiChatMessage struct {
@@ -1937,15 +1942,14 @@ func resolveAIEndpoints(store *Store) []aiEndpoint {
 		}
 	}
 
-	// Priority order: Groq (fastest) -> OpenRouter -> Gemini -> Custom AI_API_KEY / OpenAI
+	// Priority order: Groq (fastest 70B) -> OpenRouter (smartest free 27B-72B models before generic router) -> Gemini -> Custom
 	appendGroup(os.Getenv("GROQ_API_KEY"), dbCfg.GroqKeys, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL", dbCfg.GroqModel)
-	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_MODEL", dbCfg.OpenRouterModel)
-	if strings.TrimSpace(os.Getenv("OPENROUTER_MODEL")) != "" && strings.TrimSpace(os.Getenv("OPENROUTER_MODEL")) != "openrouter/free" {
-		appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "", "")
+	if strings.TrimSpace(os.Getenv("OPENROUTER_MODEL")) != "" {
+		appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "google/gemma-3-27b-it:free", "OPENROUTER_MODEL", dbCfg.OpenRouterModel)
 	}
-	// Retry openrouter/free once more in case the router picked a thinking model that returned empty content
-	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "", "")
 	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "google/gemma-3-27b-it:free", "", "")
+	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "qwen/qwen-2.5-72b-instruct:free", "", "")
+	appendGroup(os.Getenv("OPENROUTER_API_KEY"), dbCfg.OpenRouterKeys, "https://openrouter.ai/api/v1", "openrouter/free", "", "")
 	appendGroup(os.Getenv("GEMINI_API_KEY"), dbCfg.GeminiKeys, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash", "GEMINI_MODEL", dbCfg.GeminiModel)
 	if strings.TrimSpace(os.Getenv("GEMINI_MODEL")) == "" && dbCfg.GeminiModel == "" {
 		appendGroup(os.Getenv("GEMINI_API_KEY"), dbCfg.GeminiKeys, "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "", "")
@@ -2172,8 +2176,8 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 		reqBody, _ := json.Marshal(map[string]any{
 			"model":       ep.Model,
 			"messages":    messages,
-			"max_tokens":  500,
-			"temperature": 0.9,
+			"max_tokens":  450,
+			"temperature": 0.65,
 		})
 		endpointURL := strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/chat/completions") + "/chat/completions"
 		aiCtx, cancel := context.WithTimeout(ctx, 14*time.Second)
@@ -2244,6 +2248,12 @@ func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig,
 		}
 		if len(reply) >= 2 && ((reply[0] == '"' && reply[len(reply)-1] == '"') || (reply[0] == '\'' && reply[len(reply)-1] == '\'')) {
 			reply = strings.TrimSpace(reply[1 : len(reply)-1])
+		}
+		reply = strings.TrimSpace(discordMentionRegex.ReplaceAllString(reply, ""))
+		lowReply := strings.ToLower(reply)
+		if strings.Contains(lowReply, "nigg") || strings.Contains(lowReply, " nga") || lowReply == "nga" || strings.Count(reply, "\n") > 3 {
+			lastErr = fmt.Errorf("filtered low-quality AI reply (%s)", ep.Model)
+			continue
 		}
 		if reply == "" {
 			lastErr = fmt.Errorf("empty AI reply (%s)", ep.Model)
@@ -2764,7 +2774,7 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 							steppedAt, stepped := e.aiOwnerSteppedIn[chanKey]
 							if cfg.StopOnOwner && stepped && time.Since(steppedAt) < ownerPause {
 								shouldReply = false
-							} else {
+							} else if !e.aiGenerating[chanKey] && e.aiSendingCount[chanKey] == 0 {
 								st := e.aiTurns[chanKey]
 								if time.Since(st.LastAt) >= cooldownDur {
 									st.Turns = 0
@@ -2784,6 +2794,7 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 										st.Turns++
 										st.LastAt = time.Now()
 										e.aiTurns[chanKey] = st
+										e.aiGenerating[chanKey] = true
 										shouldReply = true
 									} else {
 										e.aiAccountHourly[accountID] = recent
@@ -2802,6 +2813,11 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 						if shouldReply {
 							incomingMsgID := msg.ID
 							go func() {
+								defer func() {
+									e.autoReplyMu.Lock()
+									delete(e.aiGenerating, chanKey)
+									e.autoReplyMu.Unlock()
+								}()
 								humanWait := time.Duration(2500+mrand.Intn(3500)) * time.Millisecond
 								if cfg.Mode == "ai" {
 									humanWait = time.Duration(1100+mrand.Intn(500)) * time.Millisecond
