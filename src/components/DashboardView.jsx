@@ -143,8 +143,12 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
   const [arOpen, setArOpen] = useState(false);
   const [arAccountId, setArAccountId] = useState('');
   const [arEnabled, setArEnabled] = useState(false);
+  const [arMode, setArMode] = useState('static');
   const [arMessage, setArMessage] = useState('');
+  const [arAiPrompt, setArAiPrompt] = useState('');
   const [arCooldown, setArCooldown] = useState(60);
+  const [arMaxTurns, setArMaxTurns] = useState(8);
+  const [arStopOnOwner, setArStopOnOwner] = useState(true);
   const [arSaving, setArSaving] = useState(false);
   const [openCampMenuId, setOpenCampMenuId] = useState(null);
   const [openAccountMenuId, setOpenAccountMenuId] = useState(null);
@@ -191,8 +195,12 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
         if (cur && accs.some((a) => a.id === cur)) return cur;
         if (accs.length > 0) {
           setArEnabled(Boolean(accs[0].autoReplyEnabled));
+          setArMode(accs[0].autoReplyMode === 'ai' ? 'ai' : 'static');
           setArMessage(accs[0].autoReplyMessage || '');
+          setArAiPrompt(accs[0].autoReplyAiPrompt || '');
           setArCooldown(accs[0].autoReplyCooldownMin || 60);
+          setArMaxTurns(accs[0].autoReplyMaxTurns || 8);
+          setArStopOnOwner(accs[0].autoReplyStopOnOwner !== false);
           return accs[0].id;
         }
         return '';
@@ -435,8 +443,12 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     const acc = accounts.find((a) => a.id === accId);
     if (acc) {
       setArEnabled(Boolean(acc.autoReplyEnabled));
+      setArMode(acc.autoReplyMode === 'ai' ? 'ai' : 'static');
       setArMessage(acc.autoReplyMessage || '');
+      setArAiPrompt(acc.autoReplyAiPrompt || '');
       setArCooldown(acc.autoReplyCooldownMin || 60);
+      setArMaxTurns(acc.autoReplyMaxTurns || 8);
+      setArStopOnOwner(acc.autoReplyStopOnOwner !== false);
     }
   }
 
@@ -447,11 +459,21 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
     try {
       await api.updateAccountAutoReply(arAccountId, {
         enabled: arEnabled,
+        mode: arMode,
         message: arMessage,
+        aiPrompt: arAiPrompt,
         cooldownMin: Math.max(5, Number(arCooldown) || 60),
+        maxTurns: Math.min(30, Math.max(1, Number(arMaxTurns) || 8)),
+        stopOnOwner: arStopOnOwner,
       });
       await loadAll();
-      showToast(arEnabled ? 'DM Auto-Responder saved & active' : 'DM Auto-Responder disabled');
+      showToast(
+        arEnabled
+          ? arMode === 'ai'
+            ? 'AI DM Mode saved & active'
+            : 'DM Auto-Responder saved & active'
+          : 'DM Auto-Responder disabled'
+      );
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -1668,17 +1690,117 @@ export function DashboardView({ user, onNavigate, onUserUpdate, onLogout }) {
                           </div>
                         </div>
 
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label">Custom DM Auto-Reply Message</label>
-                          <textarea
-                            className="textarea"
-                            style={{ minHeight: 72 }}
-                            placeholder="e.g. check my bio / dm @main"
-                            value={arMessage}
-                            onChange={(e) => setArMessage(e.target.value)}
-                            required={arEnabled}
-                          />
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${arMode === 'static' ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => setArMode('static')}
+                          >
+                            Static Reply
+                          </button>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${arMode === 'ai' ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => setArMode('ai')}
+                          >
+                            <Sparkles size={13} />
+                            AI Conversation Mode
+                          </button>
                         </div>
+
+                        {arMode === 'ai' ? (
+                          <>
+                            <div className="form-group" style={{ marginBottom: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                                <label className="form-label" style={{ margin: 0 }}>
+                                  AI Persona &amp; Instructions
+                                </label>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  {[
+                                    {
+                                      label: 'Chill Trader',
+                                      text: 'Be chill and friendly like a normal Discord trader. Keep replies short, take jokes casually, ask what they are offering, and keep the chat moving until I reply.',
+                                    },
+                                    {
+                                      label: 'Playful / Jokes',
+                                      text: 'Sound like a laid-back friend on Discord. Laugh along with jokes or memes, keep the banter natural, and casually remind them I will check the offer in a bit.',
+                                    },
+                                    {
+                                      label: 'Shop / Promo',
+                                      text: 'Be helpful and casual. Answer basic questions about stock/prices, keep them interested without sounding like a bot, and let them know I will hop in shortly.',
+                                    },
+                                  ].map((preset) => (
+                                    <button
+                                      key={preset.label}
+                                      type="button"
+                                      className="btn btn-secondary btn-sm"
+                                      style={{ fontSize: 11.5, padding: '3px 9px' }}
+                                      onClick={() => setArAiPrompt(preset.text)}
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <textarea
+                                className="textarea"
+                                style={{ minHeight: 82 }}
+                                placeholder="e.g. Sound like a normal chill Discord trader, take jokes playfully, keep the chat moving using recent DM history until I step in."
+                                value={arAiPrompt}
+                                onChange={(e) => setArAiPrompt(e.target.value)}
+                                required={arEnabled && arMode === 'ai' && !arMessage.trim()}
+                              />
+                              <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
+                                Reads the last 10 DM messages for context and automatically pauses for that user as soon as you reply manually.
+                              </div>
+                            </div>
+
+                            <div className="form-row">
+                              <div className="form-group" style={{ marginBottom: 0 }}>
+                                <label className="form-label">Max AI Replies per Chat (1–30)</label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={30}
+                                  className="input"
+                                  value={arMaxTurns}
+                                  onChange={(e) => setArMaxTurns(e.target.value)}
+                                />
+                              </div>
+                              <div className="form-group" style={{ marginBottom: 0 }}>
+                                <label className="form-label">Fallback Static Reply (Optional)</label>
+                                <input
+                                  type="text"
+                                  className="input"
+                                  placeholder="Used if AI is unavailable"
+                                  value={arMessage}
+                                  onChange={(e) => setArMessage(e.target.value)}
+                                />
+                              </div>
+                            </div>
+
+                            <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                              <input
+                                type="checkbox"
+                                checked={arStopOnOwner}
+                                onChange={(e) => setArStopOnOwner(e.target.checked)}
+                              />
+                              <span>Stop AI automatically in a DM as soon as I send a manual reply</span>
+                            </label>
+                          </>
+                        ) : (
+                          <div className="form-group" style={{ marginBottom: 0 }}>
+                            <label className="form-label">Custom DM Auto-Reply Message</label>
+                            <textarea
+                              className="textarea"
+                              style={{ minHeight: 72 }}
+                              placeholder="e.g. check my bio / dm @main"
+                              value={arMessage}
+                              onChange={(e) => setArMessage(e.target.value)}
+                              required={arEnabled && arMode === 'static'}
+                            />
+                          </div>
+                        )}
 
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                           <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13.5, cursor: 'pointer' }}>

@@ -347,8 +347,12 @@ type DiscordAccount struct {
 	TokenPreview         string `json:"tokenPreview"`
 	Status               string `json:"status"`
 	AutoReplyEnabled     bool   `json:"autoReplyEnabled"`
+	AutoReplyMode        string `json:"autoReplyMode,omitempty"`
 	AutoReplyMessage     string `json:"autoReplyMessage,omitempty"`
+	AutoReplyAIPrompt    string `json:"autoReplyAiPrompt,omitempty"`
 	AutoReplyCooldownMin int    `json:"autoReplyCooldownMin,omitempty"`
+	AutoReplyMaxTurns    int    `json:"autoReplyMaxTurns,omitempty"`
+	AutoReplyStopOnOwner bool   `json:"autoReplyStopOnOwner,omitempty"`
 	AddedAt              string `json:"addedAt"`
 }
 
@@ -362,8 +366,12 @@ type PublicDiscordAccount struct {
 	Token                string `json:"token"`
 	Status               string `json:"status"`
 	AutoReplyEnabled     bool   `json:"autoReplyEnabled"`
+	AutoReplyMode        string `json:"autoReplyMode,omitempty"`
 	AutoReplyMessage     string `json:"autoReplyMessage,omitempty"`
+	AutoReplyAIPrompt    string `json:"autoReplyAiPrompt,omitempty"`
 	AutoReplyCooldownMin int    `json:"autoReplyCooldownMin,omitempty"`
+	AutoReplyMaxTurns    int    `json:"autoReplyMaxTurns,omitempty"`
+	AutoReplyStopOnOwner bool   `json:"autoReplyStopOnOwner,omitempty"`
 	AddedAt              string `json:"addedAt"`
 }
 
@@ -371,6 +379,18 @@ func (a DiscordAccount) Public() PublicDiscordAccount {
 	cd := a.AutoReplyCooldownMin
 	if cd < 5 {
 		cd = 60
+	}
+	mode := a.AutoReplyMode
+	if mode != "ai" {
+		mode = "static"
+	}
+	maxTurns := a.AutoReplyMaxTurns
+	if maxTurns <= 0 {
+		maxTurns = 8
+	}
+	stopOnOwner := a.AutoReplyStopOnOwner
+	if mode == "ai" && !a.AutoReplyStopOnOwner && a.AutoReplyMaxTurns == 0 {
+		stopOnOwner = true
 	}
 	return PublicDiscordAccount{
 		ID:                   a.ID,
@@ -382,8 +402,12 @@ func (a DiscordAccount) Public() PublicDiscordAccount {
 		Token:                a.TokenPreview,
 		Status:               a.Status,
 		AutoReplyEnabled:     a.AutoReplyEnabled,
+		AutoReplyMode:        mode,
 		AutoReplyMessage:     a.AutoReplyMessage,
+		AutoReplyAIPrompt:    a.AutoReplyAIPrompt,
 		AutoReplyCooldownMin: cd,
+		AutoReplyMaxTurns:    maxTurns,
+		AutoReplyStopOnOwner: stopOnOwner,
 		AddedAt:              a.AddedAt,
 	}
 }
@@ -933,6 +957,11 @@ func resolveInitialProxyList(store *Store) []string {
 	return out
 }
 
+type aiTurnState struct {
+	Turns  int
+	LastAt time.Time
+}
+
 type SenderEngine struct {
 	store           *Store
 	crypto          *CryptoManager
@@ -943,17 +972,20 @@ type SenderEngine struct {
 	proxyCooldowns  map[int]time.Time
 	lastProxyHealth *ProxyHealthSummary
 
-	locksMu         sync.Mutex
-	active          map[string]bool
-	campaignCancels map[string]context.CancelFunc
-	gatesMu         sync.Mutex
-	gates       map[string]*AccountGate
-	dmMu          sync.Mutex
-	dmListeners   map[string]context.CancelFunc
-	autoReplyMu   sync.Mutex
-	autoReplyLast map[string]time.Time
-	ctxMu         sync.RWMutex
-	bgCtx         context.Context
+	locksMu          sync.Mutex
+	active           map[string]bool
+	campaignCancels  map[string]context.CancelFunc
+	gatesMu          sync.Mutex
+	gates            map[string]*AccountGate
+	dmMu             sync.Mutex
+	dmListeners      map[string]context.CancelFunc
+	autoReplyMu      sync.Mutex
+	autoReplyLast    map[string]time.Time
+	aiOwnerSteppedIn map[string]time.Time
+	aiTurns          map[string]aiTurnState
+	selfSentMsgIDs   map[string]time.Time
+	ctxMu            sync.RWMutex
+	bgCtx            context.Context
 }
 
 func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
@@ -973,8 +1005,11 @@ func NewSenderEngine(store *Store, crypto *CryptoManager) *SenderEngine {
 		active:          make(map[string]bool),
 		campaignCancels: make(map[string]context.CancelFunc),
 		gates:           make(map[string]*AccountGate),
-		dmListeners:   make(map[string]context.CancelFunc),
-		autoReplyLast: make(map[string]time.Time),
+		dmListeners:      make(map[string]context.CancelFunc),
+		autoReplyLast:    make(map[string]time.Time),
+		aiOwnerSteppedIn: make(map[string]time.Time),
+		aiTurns:          make(map[string]aiTurnState),
+		selfSentMsgIDs:   make(map[string]time.Time),
 	}
 }
 
@@ -1635,9 +1670,22 @@ func isPremiumUser(u User) bool {
 	return u.Role == "admin" || strings.EqualFold(u.Email, AdminEmail) || strings.EqualFold(u.Plan, "PREMIUM") || strings.EqualFold(u.Plan, "ADMIN")
 }
 
-func (e *SenderEngine) getAutoReplyForAccount(accountID string) (string, int, bool) {
-	var msg string
-	var cooldownMin int
+type autoReplyConfig struct {
+	Mode        string
+	Message     string
+	AIPrompt    string
+	CooldownMin int
+	MaxTurns    int
+	StopOnOwner bool
+}
+
+type aiChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+func (e *SenderEngine) getAutoReplyConfigForAccount(accountID string) (autoReplyConfig, bool) {
+	var cfg autoReplyConfig
 	var enabled bool
 	e.store.Read(func(db Database) {
 		var acc *DiscordAccount
@@ -1648,22 +1696,237 @@ func (e *SenderEngine) getAutoReplyForAccount(accountID string) (string, int, bo
 				break
 			}
 		}
-		if acc == nil || !acc.AutoReplyEnabled || strings.TrimSpace(acc.AutoReplyMessage) == "" {
+		if acc == nil || !acc.AutoReplyEnabled {
+			return
+		}
+		mode := acc.AutoReplyMode
+		if mode != "ai" {
+			mode = "static"
+		}
+		if mode == "static" && strings.TrimSpace(acc.AutoReplyMessage) == "" {
+			return
+		}
+		if mode == "ai" && strings.TrimSpace(acc.AutoReplyAIPrompt) == "" && strings.TrimSpace(acc.AutoReplyMessage) == "" {
 			return
 		}
 		for _, u := range db.Users {
 			if u.ID == acc.UserID && isPremiumUser(u) && !u.Revoked {
-				msg = strings.TrimSpace(acc.AutoReplyMessage)
-				cooldownMin = acc.AutoReplyCooldownMin
-				if cooldownMin < 5 {
-					cooldownMin = 60
+				cd := acc.AutoReplyCooldownMin
+				if cd < 5 {
+					cd = 60
+				}
+				maxTurns := acc.AutoReplyMaxTurns
+				if maxTurns <= 0 {
+					maxTurns = 8
+				}
+				stopOnOwner := acc.AutoReplyStopOnOwner
+				if mode == "ai" && !acc.AutoReplyStopOnOwner && acc.AutoReplyMaxTurns == 0 {
+					stopOnOwner = true
+				}
+				cfg = autoReplyConfig{
+					Mode:        mode,
+					Message:     strings.TrimSpace(acc.AutoReplyMessage),
+					AIPrompt:    strings.TrimSpace(acc.AutoReplyAIPrompt),
+					CooldownMin: cd,
+					MaxTurns:    maxTurns,
+					StopOnOwner: stopOnOwner,
 				}
 				enabled = true
 				return
 			}
 		}
 	})
-	return msg, cooldownMin, enabled
+	return cfg, enabled
+}
+
+func (e *SenderEngine) fetchDMHistory(ctx context.Context, accountID, token, channelID, selfID string) []aiChatMessage {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/channels/%s/messages?limit=10", discordAPIBase, channelID), nil)
+	if err != nil {
+		return nil
+	}
+	applyDiscordHeaders(req, token)
+	resp, err := e.doDiscordREST(accountID, req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil
+	}
+	bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<18))
+	var rawMsgs []struct {
+		Content string `json:"content"`
+		Author  struct {
+			ID       string `json:"id"`
+			Username string `json:"username"`
+		} `json:"author"`
+	}
+	if json.Unmarshal(bodyBytes, &rawMsgs) != nil {
+		return nil
+	}
+	var history []aiChatMessage
+	// Discord returns newest first; reverse to chronological order
+	for i := len(rawMsgs) - 1; i >= 0; i-- {
+		text := strings.TrimSpace(rawMsgs[i].Content)
+		if text == "" {
+			continue
+		}
+		if len(text) > 500 {
+			text = text[:500]
+		}
+		role := "user"
+		if rawMsgs[i].Author.ID == selfID {
+			role = "assistant"
+		}
+		history = append(history, aiChatMessage{
+			Role:    role,
+			Content: text,
+		})
+	}
+	return history
+}
+
+type aiEndpoint struct {
+	Base  string
+	Model string
+	Key   string
+}
+
+func splitEnvKeys(raw string) []string {
+	var keys []string
+	for _, k := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == '\n'
+	}) {
+		if t := strings.TrimSpace(k); t != "" {
+			keys = append(keys, t)
+		}
+	}
+	return keys
+}
+
+func resolveAIEndpoints() []aiEndpoint {
+	var list []aiEndpoint
+	appendGroup := func(keysRaw, base, defaultModel, modelEnv string) {
+		keys := splitEnvKeys(keysRaw)
+		if len(keys) == 0 {
+			return
+		}
+		m := strings.TrimSpace(os.Getenv(modelEnv))
+		if m == "" {
+			m = defaultModel
+		}
+		b := strings.TrimRight(strings.TrimSpace(base), "/")
+		for _, k := range keys {
+			list = append(list, aiEndpoint{Base: b, Model: m, Key: k})
+		}
+	}
+
+	// Priority order: Groq (fastest) -> OpenRouter -> Gemini -> Custom AI_API_KEY / OpenAI
+	appendGroup(os.Getenv("GROQ_API_KEY"), "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL")
+	appendGroup(os.Getenv("OPENROUTER_API_KEY"), "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free", "OPENROUTER_MODEL")
+	appendGroup(os.Getenv("GEMINI_API_KEY"), "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.0-flash", "GEMINI_MODEL")
+
+	customBase := strings.TrimSpace(os.Getenv("AI_API_BASE"))
+	if customBase == "" {
+		customBase = "https://api.openai.com/v1"
+	}
+	appendGroup(os.Getenv("AI_API_KEY"), customBase, "gpt-4o-mini", "AI_MODEL")
+	appendGroup(os.Getenv("OPENAI_API_KEY"), "https://api.openai.com/v1", "gpt-4o-mini", "AI_MODEL")
+	return list
+}
+
+func (e *SenderEngine) generateAIReply(ctx context.Context, cfg autoReplyConfig, buyerName string, history []aiChatMessage, latestMsg string) (string, error) {
+	endpoints := resolveAIEndpoints()
+	if len(endpoints) == 0 {
+		return "", errors.New("no AI API keys configured")
+	}
+
+	persona := cfg.AIPrompt
+	if persona == "" {
+		persona = "Keep the buyer engaged naturally about the trade/offer until I'm back."
+	}
+
+	systemPrompt := fmt.Sprintf(
+		"You are replying in a 1-on-1 Discord DM on behalf of the account owner while they are away. "+
+			"Sound 100%% like a real, chill human Discord user — NEVER robotic, NEVER formal, and NEVER mention being an AI or bot.\n"+
+			"Style rules:\n"+
+			"- Keep replies short (1-2 casual sentences, usually lowercase or natural Discord texting).\n"+
+			"- If they joke, tease, or send memes/banter, laugh it off or joke back naturally while keeping the vibe friendly.\n"+
+			"- Use recent chat context so you never repeat yourself or ask something already answered.\n"+
+			"- Keep the conversation moving naturally until the owner steps in.\n"+
+			"- Never invent fake payment links, never reveal tokens/passwords, and never agree to sketchy middlemen.\n"+
+			"Owner instructions: %s\n"+
+			"Chatting with Discord user: @%s",
+		persona, buyerName,
+	)
+
+	messages := []aiChatMessage{{Role: "system", Content: systemPrompt}}
+	if len(history) > 0 {
+		messages = append(messages, history...)
+	} else if strings.TrimSpace(latestMsg) != "" {
+		messages = append(messages, aiChatMessage{Role: "user", Content: latestMsg})
+	}
+
+	var lastErr error
+	for _, ep := range endpoints {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		reqBody, _ := json.Marshal(map[string]any{
+			"model":       ep.Model,
+			"messages":    messages,
+			"max_tokens":  140,
+			"temperature": 0.85,
+		})
+		aiCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		req, err := http.NewRequestWithContext(aiCtx, http.MethodPost, ep.Base+"/chat/completions", bytes.NewReader(reqBody))
+		if err != nil {
+			cancel()
+			lastErr = err
+			continue
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+ep.Key)
+
+		resp, err := e.httpClient.Do(req)
+		if err != nil {
+			cancel()
+			lastErr = err
+			continue
+		}
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<18))
+		_ = resp.Body.Close()
+		cancel()
+
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			lastErr = fmt.Errorf("AI HTTP %d", resp.StatusCode)
+			continue
+		}
+		var out struct {
+			Choices []struct {
+				Message struct {
+					Content string `json:"content"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(bodyBytes, &out); err != nil || len(out.Choices) == 0 {
+			lastErr = errors.New("invalid AI response")
+			continue
+		}
+		reply := strings.TrimSpace(out.Choices[0].Message.Content)
+		if reply == "" {
+			lastErr = errors.New("empty AI reply")
+			continue
+		}
+		if len(reply) > 1900 {
+			reply = reply[:1900]
+		}
+		return reply, nil
+	}
+	if lastErr != nil {
+		return "", lastErr
+	}
+	return "", errors.New("all AI providers failed")
 }
 
 func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
@@ -1676,7 +1939,9 @@ func (e *SenderEngine) syncDMListeners(parentCtx context.Context) {
 		accMap := make(map[string]DiscordAccount, len(db.Accounts))
 		for _, a := range db.Accounts {
 			accMap[a.ID] = a
-			if a.AutoReplyEnabled && strings.TrimSpace(a.AutoReplyMessage) != "" {
+			hasStatic := strings.TrimSpace(a.AutoReplyMessage) != ""
+			hasAI := a.AutoReplyMode == "ai" && (strings.TrimSpace(a.AutoReplyAIPrompt) != "" || hasStatic)
+			if a.AutoReplyEnabled && (hasStatic || hasAI) {
 				if owner, ok := userMap[a.UserID]; ok && isPremiumUser(owner) && !owner.Revoked {
 					needed[a.ID] = a
 				}
@@ -1925,7 +2190,21 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 				if json.Unmarshal(pkt.D, &msg) != nil {
 					continue
 				}
-				if msg.Author.ID == "" || msg.Author.ID == selfID || msg.Author.Bot {
+				if msg.Author.ID == "" || msg.Author.Bot {
+					continue
+				}
+				// If the human account owner manually sends a DM, pause AI for that DM channel so it stops automatically when they step in.
+				if msg.Author.ID == selfID {
+					if msg.GuildID == "" && msg.ChannelID != "" {
+						e.autoReplyMu.Lock()
+						_, wasAutoSent := e.selfSentMsgIDs[msg.ID]
+						if wasAutoSent {
+							delete(e.selfSentMsgIDs, msg.ID)
+						} else {
+							e.aiOwnerSteppedIn[accountID+":"+msg.ChannelID] = time.Now()
+						}
+						e.autoReplyMu.Unlock()
+					}
 					continue
 				}
 
@@ -2002,9 +2281,14 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 					if known && chType != 1 {
 						continue
 					}
-					if replyText, cooldownMin, ok := e.getAutoReplyForAccount(accountID); ok {
+					if cfg, ok := e.getAutoReplyConfigForAccount(accountID); ok {
+						chID := msg.ChannelID
+						authorName := msg.Author.Username
+						latestContent := msg.Content
 						cooldownKey := accountID + ":" + msg.Author.ID
-						cooldownDur := time.Duration(cooldownMin) * time.Minute
+						chanKey := accountID + ":" + chID
+						cooldownDur := time.Duration(cfg.CooldownMin) * time.Minute
+
 						e.autoReplyMu.Lock()
 						if len(e.autoReplyLast) > 500 {
 							cutoff := time.Now().Add(-24 * time.Hour)
@@ -2014,16 +2298,46 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 								}
 							}
 						}
-						lastAt, seen := e.autoReplyLast[cooldownKey]
-						shouldReply := !seen || time.Since(lastAt) >= cooldownDur
-						if shouldReply {
-							e.autoReplyLast[cooldownKey] = time.Now()
+						if len(e.selfSentMsgIDs) > 500 {
+							cutoff := time.Now().Add(-30 * time.Minute)
+							for k, ts := range e.selfSentMsgIDs {
+								if ts.Before(cutoff) {
+									delete(e.selfSentMsgIDs, k)
+								}
+							}
+						}
+
+						shouldReply := false
+						if cfg.Mode == "ai" {
+							ownerPause := cooldownDur
+							if ownerPause < 6*time.Hour {
+								ownerPause = 6 * time.Hour
+							}
+							steppedAt, stepped := e.aiOwnerSteppedIn[chanKey]
+							if cfg.StopOnOwner && stepped && time.Since(steppedAt) < ownerPause {
+								shouldReply = false
+							} else {
+								st := e.aiTurns[chanKey]
+								if time.Since(st.LastAt) >= cooldownDur {
+									st.Turns = 0
+								}
+								if st.Turns < cfg.MaxTurns && (st.LastAt.IsZero() || time.Since(st.LastAt) >= 4*time.Second) {
+									st.Turns++
+									st.LastAt = time.Now()
+									e.aiTurns[chanKey] = st
+									shouldReply = true
+								}
+							}
+						} else {
+							lastAt, seen := e.autoReplyLast[cooldownKey]
+							shouldReply = !seen || time.Since(lastAt) >= cooldownDur
+							if shouldReply {
+								e.autoReplyLast[cooldownKey] = time.Now()
+							}
 						}
 						e.autoReplyMu.Unlock()
 
 						if shouldReply {
-							chID := msg.ChannelID
-							authorName := msg.Author.Username
 							go func() {
 								humanWait := time.Duration(2500+mrand.Intn(3500)) * time.Millisecond
 								select {
@@ -2031,8 +2345,33 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 								case <-ctx.Done():
 									return
 								}
-								res := e.sendChannelMessage(ctx, accountID, token, chID, replyText, true)
+
+								finalReply := cfg.Message
+								usedAI := false
+								if cfg.Mode == "ai" {
+									history := e.fetchDMHistory(ctx, accountID, token, chID, selfID)
+									if aiText, aiErr := e.generateAIReply(ctx, cfg, authorName, history, latestContent); aiErr == nil && aiText != "" {
+										finalReply = aiText
+										usedAI = true
+									} else if finalReply == "" {
+										return
+									}
+								}
+								if strings.TrimSpace(finalReply) == "" {
+									return
+								}
+
+								res := e.sendChannelMessage(ctx, accountID, token, chID, finalReply, true)
 								if res.OK {
+									if res.MessageID != "" {
+										e.autoReplyMu.Lock()
+										e.selfSentMsgIDs[res.MessageID] = time.Now()
+										e.autoReplyMu.Unlock()
+									}
+									detail := fmt.Sprintf("Auto-replied DM from @%s", authorName)
+									if usedAI {
+										detail = fmt.Sprintf("AI replied to @%s", authorName)
+									}
 									_ = e.store.Update(func(db *Database) {
 										var ownerID string
 										for _, a := range db.Accounts {
@@ -2052,7 +2391,7 @@ func (e *SenderEngine) connectGatewayOnce(ctx context.Context, accountID, token,
 											ChannelID:       chID,
 											AccountUsername: authorName,
 											Status:          "sent",
-											Detail:          fmt.Sprintf("Auto-replied DM from @%s", authorName),
+											Detail:          detail,
 											Timestamp:       time.Now().UTC().Format(time.RFC3339Nano),
 										}}, db.Logs...)
 										if len(db.Logs) > 250 {
@@ -4284,20 +4623,32 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user 
 		id := strings.TrimSuffix(path, "/auto-reply")
 		var body struct {
 			Enabled     bool   `json:"enabled"`
+			Mode        string `json:"mode"`
 			Message     string `json:"message"`
+			AIPrompt    string `json:"aiPrompt"`
 			CooldownMin int    `json:"cooldownMin"`
+			MaxTurns    int    `json:"maxTurns"`
+			StopOnOwner *bool  `json:"stopOnOwner"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "Invalid request body")
 			return
+		}
+		mode := strings.ToLower(strings.TrimSpace(body.Mode))
+		if mode != "ai" {
+			mode = "static"
 		}
 		if body.Enabled {
 			if !isPremiumUser(*user) {
 				writeError(w, http.StatusForbidden, "DM Auto-Responder is a Premium feature ($4.99 / 2 weeks). Open a ticket to upgrade.")
 				return
 			}
-			if strings.TrimSpace(body.Message) == "" {
+			if mode == "static" && strings.TrimSpace(body.Message) == "" {
 				writeError(w, http.StatusBadRequest, "Auto-reply message cannot be empty.")
+				return
+			}
+			if mode == "ai" && strings.TrimSpace(body.AIPrompt) == "" && strings.TrimSpace(body.Message) == "" {
+				writeError(w, http.StatusBadRequest, "Please enter AI instructions or a fallback message.")
 				return
 			}
 		}
@@ -4305,13 +4656,27 @@ func (s *Server) handleAccountByID(w http.ResponseWriter, r *http.Request, user 
 		if cd < 5 {
 			cd = 60
 		}
+		maxTurns := body.MaxTurns
+		if maxTurns <= 0 {
+			maxTurns = 8
+		} else if maxTurns > 30 {
+			maxTurns = 30
+		}
+		stopOnOwner := true
+		if body.StopOnOwner != nil {
+			stopOnOwner = *body.StopOnOwner
+		}
 		var updated *PublicDiscordAccount
 		_ = s.store.Update(func(db *Database) {
 			for i := range db.Accounts {
 				if db.Accounts[i].ID == id && db.Accounts[i].UserID == user.ID {
 					db.Accounts[i].AutoReplyEnabled = body.Enabled
+					db.Accounts[i].AutoReplyMode = mode
 					db.Accounts[i].AutoReplyMessage = strings.TrimSpace(body.Message)
+					db.Accounts[i].AutoReplyAIPrompt = strings.TrimSpace(body.AIPrompt)
 					db.Accounts[i].AutoReplyCooldownMin = cd
+					db.Accounts[i].AutoReplyMaxTurns = maxTurns
+					db.Accounts[i].AutoReplyStopOnOwner = stopOnOwner
 					pub := db.Accounts[i].Public()
 					updated = &pub
 					break

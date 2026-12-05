@@ -246,24 +246,24 @@ export function LandingPage({ onNavigate, isAuthenticated, user = null }) {
                   DM Auto-Responder · Premium
                 </div>
                 <h3 className="card-title" style={{ fontSize: 'clamp(22px, 2.8vw, 28px)', letterSpacing: '-0.02em', lineHeight: 1.22, marginBottom: 12 }}>
-                  Auto-Reply &amp; Promote When Buyers Message You
+                  AI Conversation &amp; DM Auto-Responder
                 </h3>
                 <p className="card-subtitle" style={{ fontSize: 14.5, lineHeight: 1.65, marginBottom: 18 }}>
-                  Whenever someone DMs your connected account from a trade post, Owlcast waits a
-                  natural delay, shows typing, and sends your custom invite, shop link, or reply.
+                  Let AI keep DM chats moving like a real human—taking jokes, answering questions
+                  using recent chat history, and stopping automatically the moment you step in.
                 </p>
                 <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 10, fontSize: 14, color: 'var(--text-secondary)', marginBottom: 20 }}>
                   <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--success)" />
-                    <span>Replies to 1-on-1 Direct Messages (automatically skips group DMs)</span>
+                    <span>Natural human-like AI replies or instant static DM templates</span>
                   </li>
                   <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--success)" />
-                    <span>Per-user cooldown timer prevents duplicate replies or loops</span>
+                    <span>Reads recent DM history for context &amp; skips group DMs</span>
                   </li>
                   <li style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Check size={15} color="var(--success)" />
-                    <span>Great for sending Discord server invites, giveaways &amp; shop links</span>
+                    <span>Auto-pauses in that chat as soon as you reply manually</span>
                   </li>
                 </ul>
                 <a

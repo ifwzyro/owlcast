@@ -495,3 +495,67 @@ func TestEditCampaignUpdatesMessages(t *testing.T) {
 		t.Fatalf("expected MessageCursor reset to 0, got %d", putRes.Campaign.MessageCursor)
 	}
 }
+
+func TestAIModeAutoReplyConfig(t *testing.T) {
+	tmp := t.TempDir()
+	cryptoMgr, err := NewCryptoManager(tmp)
+	if err != nil {
+		t.Fatalf("NewCryptoManager: %v", err)
+	}
+	store := &Store{
+		dbPath: filepath.Join(tmp, "db.json"),
+	}
+	now := time.Now().UTC()
+	premUser := User{
+		ID:        "prem-1",
+		Email:     "prem@example.com",
+		Name:      "Prem",
+		Role:      "user",
+		Plan:      "PREMIUM",
+		ExpiresAt: now.Add(14 * 24 * time.Hour).Format(time.RFC3339),
+		CreatedAt: now.Format(time.RFC3339),
+	}
+	acc := DiscordAccount{
+		ID:        "acc-ai-1",
+		UserID:    premUser.ID,
+		DiscordID: "1234567890",
+		Username:  "trader",
+		Status:    "active",
+		AddedAt:   now.Format(time.RFC3339),
+	}
+	if err := store.Update(func(db *Database) {
+		db.Users = []User{premUser}
+		db.Accounts = []DiscordAccount{acc}
+	}); err != nil {
+		t.Fatalf("seed db: %v", err)
+	}
+
+	srv := &Server{
+		store:         store,
+		crypto:        cryptoMgr,
+		engine:        NewSenderEngine(store, cryptoMgr),
+		globalLimiter: NewRateLimiter(1000, 1000),
+		authLimiter:   NewRateLimiter(1000, 1000),
+	}
+	h := srv.Router(false)
+	tok, _ := cryptoMgr.SignToken(premUser.ID, "127.0.0.1", 24*time.Hour)
+
+	stopTrue := true
+	rPut := doReq(h, http.MethodPut, "/api/accounts/acc-ai-1/auto-reply", tok, map[string]any{
+		"enabled":     true,
+		"mode":        "ai",
+		"aiPrompt":    "Be chill and take jokes casually until I reply",
+		"message":     "be right back!",
+		"cooldownMin": 15,
+		"maxTurns":    10,
+		"stopOnOwner": stopTrue,
+	})
+	if rPut.Code != http.StatusOK {
+		t.Fatalf("expected 200 saving AI auto-reply, got %d (%s)", rPut.Code, rPut.Body.String())
+	}
+
+	cfg, ok := srv.engine.getAutoReplyConfigForAccount("acc-ai-1")
+	if !ok || cfg.Mode != "ai" || cfg.MaxTurns != 10 || !cfg.StopOnOwner {
+		t.Fatalf("unexpected AI config: ok=%v cfg=%+v", ok, cfg)
+	}
+}
