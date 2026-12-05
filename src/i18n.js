@@ -24,7 +24,7 @@ const dict = {
     setupDesc: 'Connect a Discord account and cast your first channel campaign.',
     setupDone: 'Setup complete',
     yourAccounts: 'Your Discord Accounts',
-    yourAccountsDesc: 'Connect one or more Discord accounts to run channel campaigns.',
+    yourAccountsDesc: '',
     addAccount: 'Add Discord Account',
     noAccounts: 'No accounts added yet.',
     campaignsTitle: 'Owlcast Campaigns',
